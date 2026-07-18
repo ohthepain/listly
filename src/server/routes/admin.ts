@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { getBoss } from '../jobs/boss'
+import { appendJobLog, getJobLogs } from '../jobs/job-log'
 import { SCRAPE_LISTINGS_QUEUE } from '../jobs/scrape'
 import type { ScrapeListingsPayload } from '../jobs/scrape'
 import { enqueueScrapeListings } from '../jobs/queue'
@@ -76,6 +77,88 @@ adminRoutes.post('/pgboss/scrape', async (c) => {
     (body as Record<string, unknown>).dryRun === true
   const id = await enqueueScrapeListings({ dryRun })
   return c.json({ ok: true, jobId: id, queued: true, dryRun }, 202)
+})
+
+adminRoutes.post('/pgboss/jobs/:id/cancel', async (c) => {
+  const id = c.req.param('id')
+  const requestedQueue = c.req.query('queue')?.trim()
+  const queueName: SupportedJobQueue = SUPPORTED_JOB_QUEUES.includes(
+    requestedQueue as SupportedJobQueue,
+  )
+    ? (requestedQueue as SupportedJobQueue)
+    : SCRAPE_LISTINGS_QUEUE
+
+  const boss = await getBoss()
+  const job = await boss.getJobById<ScrapeListingsPayload>(queueName, id)
+  if (!job) return c.notFound()
+
+  const cancellable = new Set(['created', 'retry', 'active'])
+  if (!cancellable.has(job.state)) {
+    return c.json(
+      { ok: false, error: `Job is ${job.state} and cannot be cancelled` },
+      409,
+    )
+  }
+
+  try {
+    await boss.cancel(queueName, id)
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    return c.json({ ok: false, error: message }, 500)
+  }
+
+  appendJobLog(id, 'Job cancelled from admin', 'error')
+
+  const updated = await boss.getJobById<ScrapeListingsPayload>(queueName, id)
+  return c.json({
+    ok: true,
+    job: updated
+      ? {
+          id: updated.id,
+          state: updated.state,
+          completedOn: updated.completedOn
+            ? updated.completedOn.toISOString()
+            : null,
+        }
+      : { id, state: 'cancelled', completedOn: new Date().toISOString() },
+  })
+})
+
+adminRoutes.get('/pgboss/jobs/:id', async (c) => {
+  const id = c.req.param('id')
+  const requestedQueue = c.req.query('queue')?.trim()
+  const queueName: SupportedJobQueue = SUPPORTED_JOB_QUEUES.includes(
+    requestedQueue as SupportedJobQueue,
+  )
+    ? (requestedQueue as SupportedJobQueue)
+    : SCRAPE_LISTINGS_QUEUE
+
+  const boss = await getBoss()
+  const job = await boss.getJobById<ScrapeListingsPayload>(queueName, id)
+  if (!job) return c.notFound()
+
+  const after = Number(c.req.query('after') ?? 0)
+  const logSlice = getJobLogs(id, Number.isFinite(after) ? after : 0)
+
+  return c.json({
+    queue: queueName,
+    job: {
+      id: job.id,
+      name: job.name,
+      state: job.state,
+      data: job.data,
+      retryCount: job.retryCount,
+      retryLimit: job.retryLimit,
+      createdOn: job.createdOn.toISOString(),
+      startedOn: job.startedOn.toISOString(),
+      completedOn: job.completedOn ? job.completedOn.toISOString() : null,
+      output: job.output,
+    },
+    logs: logSlice.lines,
+    nextCursor: logSlice.nextCursor,
+    totalLogLines: logSlice.total,
+    logsInProcessOnly: true,
+  })
 })
 
 adminRoutes.get('/scrape/status', async (c) => {

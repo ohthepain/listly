@@ -236,6 +236,46 @@ export function firstNumber(values: unknown[]): number | null {
   return null
 }
 
+/** Parse Airbnb price fields (numbers, formatted strings, nested amount objects). */
+export function extractPrice(value: unknown): number | null {
+  if (value == null) return null
+
+  const direct = firstNumber([value])
+  if (direct != null) return direct
+
+  if (typeof value === 'string') {
+    const match = value.replace(/,/g, '').match(/(\d+(?:\.\d+)?)/)
+    if (match) {
+      const n = Number(match[1])
+      if (Number.isFinite(n)) return n
+    }
+    return null
+  }
+
+  if (!isObject(value)) return null
+
+  const amountMicros = firstNumber([value.amountMicros, value.micros])
+  if (amountMicros != null) {
+    return amountMicros >= 10_000 ? amountMicros / 1_000_000 : amountMicros
+  }
+
+  return (
+    firstNumber([
+      value.amount,
+      value.nativeAmount,
+      value.rate,
+      value.rateAmount,
+      value.total,
+      value.totalAmount,
+    ]) ??
+    extractPrice(value.price) ??
+    extractPrice(value.localizedPrice) ??
+    extractPrice(value.primaryLine) ??
+    extractPrice(value.discountedPrice) ??
+    extractPrice(value.originalPrice)
+  )
+}
+
 export function flattenNiobePayloads(payloads: unknown[]): unknown[] {
   const out: unknown[] = []
   for (const payload of payloads) {

@@ -1,4 +1,5 @@
 import type {
+  ListingDetail,
   ListingSummary,
   PortfolioListingItem,
   ScrapeStatus,
@@ -42,6 +43,18 @@ export async function fetchScrapeStatus(): Promise<ScrapeStatus> {
   const r = await fetch('/api/admin/scrape/status')
   if (!r.ok) throw new Error(await r.text())
   return (await r.json()) as ScrapeStatus
+}
+
+export async function fetchListingDetail(listingId: string): Promise<ListingDetail> {
+  const r = await fetch(`/api/listing/${listingId}`)
+  if (!r.ok) throw new Error(await r.text())
+  const data = (await r.json()) as { listing: ListingDetail }
+  return data.listing
+}
+
+export async function enqueueListingScrape(listingId: string): Promise<void> {
+  const r = await fetch(`/api/listing/${listingId}/scrape`, { method: 'POST' })
+  if (!r.ok) throw new Error(await r.text())
 }
 
 async function apiFetch(input: string, init?: RequestInit) {

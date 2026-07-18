@@ -81,10 +81,15 @@ export function scrapeListingMock(airbnbId: string): ScrapedListing {
   }
 }
 
+export type ScrapeOptions = {
+  onLog?: (message: string, level?: 'info' | 'error') => void
+}
+
 export async function scrapeListing(
   airbnbId: string,
   sourceUrl?: string,
+  options?: ScrapeOptions,
 ): Promise<ScrapedListing> {
   const { scrapeAirbnbListingPage } = await import('./scrape-listing-page')
-  return scrapeAirbnbListingPage(airbnbId, sourceUrl)
+  return scrapeAirbnbListingPage(airbnbId, sourceUrl, options)
 }

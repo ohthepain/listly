@@ -1,5 +1,14 @@
 import type { Browser, BrowserContext, Page } from 'playwright'
 import { chromium } from 'playwright'
+import type { PageMeta } from './browser-page.mjs'
+import {
+  extractNiobePayloads,
+  readPageMeta as readPageMetaInPage,
+} from './browser-page.mjs'
+import {
+  fetchAvailabilityCalendarPayload,
+  triggerCalendarLoad,
+} from './calendar-api'
 
 let browserPromise: Promise<Browser> | null = null
 
@@ -53,13 +62,21 @@ export async function createScraperContext(
 export async function withListingPage<T>(
   url: string,
   fn: (page: Page, jsonPayloads: unknown[]) => Promise<T>,
+  airbnbId?: string,
 ): Promise<T> {
   const browser = await getScraperBrowser()
   const context = await createScraperContext(browser)
   const page = await context.newPage()
   const jsonPayloads: unknown[] = []
+  const graphqlHashes: Record<string, string> = {}
+
+  const rememberGraphqlHash = (url: string) => {
+    const match = url.match(/\/api\/v3\/([^/?]+)\/([a-f0-9]{64})/)
+    if (match) graphqlHashes[match[1]] = match[2]
+  }
 
   page.on('response', async (response) => {
+    rememberGraphqlHash(response.url())
     if (response.status() !== 200) return
     const ct = response.headers()['content-type'] ?? ''
     if (!ct.includes('json')) return
@@ -78,47 +95,39 @@ export async function withListingPage<T>(
     })
     await page.waitForTimeout(Number(process.env.SCRAPER_WAIT_MS ?? 4_000))
 
-    const niobePayloads = await page.evaluate(() => {
-      const payloads: unknown[] = []
-      for (const script of document.querySelectorAll('script')) {
-        const text = script.textContent ?? ''
-        if (!text.includes('niobeClientData')) continue
-        const start = text.indexOf('{')
-        if (start < 0) continue
-        try {
-          payloads.push(JSON.parse(text.slice(start)))
-        } catch {
-          // ignore malformed script payloads
-        }
-      }
-      return payloads
-    })
+    await page
+      .waitForResponse((response) => response.url().includes('StaysPdpBookItQuery'), {
+        timeout: 5_000,
+      })
+      .catch(() => null)
 
+    const niobePayloads = (await page.evaluate(
+      extractNiobePayloads,
+    )) as unknown[]
     jsonPayloads.push(...niobePayloads)
+
+    await triggerCalendarLoad(page)
+
+    const listingId = airbnbId ?? url.match(/\/rooms\/(\d+)/)?.[1] ?? ''
+    if (listingId) {
+      const calendarPayload = await fetchAvailabilityCalendarPayload(
+        page,
+        listingId,
+        graphqlHashes.PdpAvailabilityCalendar,
+      )
+      if (calendarPayload) jsonPayloads.push(calendarPayload)
+    }
+
+    await page.evaluate((hashes) => {
+      window.__listlyGraphqlHashes = hashes
+    }, graphqlHashes)
+
     return await fn(page, jsonPayloads)
   } finally {
     await context.close()
   }
 }
 
-export async function readPageMeta(page: Page) {
-  return page.evaluate(() => {
-    const meta = (prop: string) =>
-      document
-        .querySelector(`meta[property="${prop}"]`)
-        ?.getAttribute('content') ??
-      document.querySelector(`meta[name="${prop}"]`)?.getAttribute('content')
-
-    return {
-      title: document.title,
-      h1: document.querySelector('h1')?.textContent?.trim() ?? null,
-      ogTitle: meta('og:title'),
-      ogImage: meta('og:image'),
-      ogDescription: meta('og:description'),
-      canonical:
-        document.querySelector('link[rel="canonical"]')?.getAttribute('href') ??
-        null,
-      url: location.href,
-    }
-  })
+export async function readPageMeta(page: Page): Promise<PageMeta> {
+  return page.evaluate(readPageMetaInPage)
 }

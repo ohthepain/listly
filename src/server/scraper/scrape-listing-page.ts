@@ -1,6 +1,8 @@
-import type { ScrapedCalendarBlock, ScrapedListing } from './index'
+import type { ScrapeOptions, ScrapedListing } from './index'
 import { airbnbRoomUrl } from './parse-url'
 import { readPageMeta, withListingPage } from './browser'
+import type { PageMeta } from './browser-page.mjs'
+import { buildCalendarBlocks } from './calendar-pricing'
 import {
   collectSharingConfigs,
   collectStayListingData,
@@ -27,111 +29,9 @@ export class ListingScrapeError extends Error {
   }
 }
 
-function dateOnly(d: Date): Date {
-  return new Date(`${d.toISOString().slice(0, 10)}T00:00:00.000Z`)
-}
-
-function parseCalendarBlocks(payloads: unknown[]): ScrapedCalendarBlock[] {
-  const dayMap = new Map<
-    string,
-    { available: boolean; price: number | null }
-  >()
-
-  for (const root of flattenNiobePayloads(payloads)) {
-    const calendarMonths = deepCollect(
-      root,
-      (key) =>
-        key === 'calendarMonths' ||
-        key === 'days' ||
-        key === 'calendarDays' ||
-        key === 'availabilityCalendar',
-    )
-
-    for (const month of calendarMonths) {
-      deepCollect(month, (key, value) => {
-        if (key !== 'days' && key !== 'calendarDays') return false
-        return Array.isArray(value)
-      }).forEach((days) => {
-        if (!Array.isArray(days)) return
-        for (const day of days) {
-          if (typeof day !== 'object' || day === null) continue
-          const record = day as Record<string, unknown>
-          const date =
-            firstString([
-              record.calendarDate,
-              record.date,
-              record.isoDate,
-              record.day,
-            ]) ?? null
-          if (!date) continue
-          const available =
-            record.available !== false &&
-            record.bookable !== false &&
-            record.availableForCheckin !== false
-          const price = firstNumber([
-            record.price,
-            record.priceLocal,
-            record.nightlyPrice,
-            record.rate,
-            record.rateAmount,
-          ])
-          dayMap.set(date.slice(0, 10), {
-            available,
-            price: available ? price : null,
-          })
-        }
-        return false
-      })
-    }
-  }
-
-  const sorted = [...dayMap.entries()].sort(([a], [b]) => a.localeCompare(b))
-  if (sorted.length === 0) return []
-
-  const blocks: ScrapedCalendarBlock[] = []
-  let start = sorted[0][0]
-  let end = sorted[0][0]
-  let state = sorted[0][1]
-
-  const same = (
-    a: { available: boolean; price: number | null },
-    b: { available: boolean; price: number | null },
-  ) => a.available === b.available && a.price === b.price
-
-  for (let i = 1; i < sorted.length; i++) {
-    const [date, nextState] = sorted[i]
-    const prev = new Date(`${end}T00:00:00.000Z`)
-    prev.setUTCDate(prev.getUTCDate() + 1)
-    const contiguous = prev.toISOString().slice(0, 10) === date
-
-    if (contiguous && same(state, nextState)) {
-      end = date
-    } else {
-      blocks.push({
-        startDate: dateOnly(new Date(`${start}T00:00:00.000Z`)),
-        endDate: dateOnly(new Date(`${end}T00:00:00.000Z`)),
-        available: state.available,
-        price: state.price,
-      })
-      start = date
-      end = date
-      state = nextState
-    }
-  }
-
-  blocks.push({
-    startDate: dateOnly(new Date(`${start}T00:00:00.000Z`)),
-    endDate: dateOnly(new Date(`${end}T00:00:00.000Z`)),
-    available: state.available,
-    price: state.price,
-  })
-
-  return blocks
-}
-
 function extractListingFromPayloads(
   airbnbId: string,
-  pageMeta: Awaited<ReturnType<typeof readPageMeta>>,
+  pageMeta: PageMeta,
   payloads: unknown[],
 ): Omit<ScrapedListing, 'calendarBlocks'> {
   const roots = flattenNiobePayloads(payloads)
@@ -340,6 +240,7 @@ function coordinateValues(value: unknown, preferLng = false): unknown[] {
 export async function scrapeAirbnbListingPage(
   airbnbId: string,
   sourceUrl?: string,
+  options?: ScrapeOptions,
 ): Promise<ScrapedListing> {
   if (process.env.SCRAPER_MOCK === 'true') {
     const { scrapeListingMock } = await import('./index')
@@ -348,27 +249,42 @@ export async function scrapeAirbnbListingPage(
 
   const url = sourceUrl?.trim() || airbnbRoomUrl(airbnbId)
 
-  return withListingPage(url, async (page, payloads) => {
-    const pageMeta = await readPageMeta(page)
-    const blocked = payloads.some((payload) =>
-      JSON.stringify(payload).includes('PERMISSION_DENIED'),
-    )
-
-    if (
-      blocked &&
-      pageMeta.h1 === 'Oops!' &&
-      (!pageMeta.ogTitle ||
-        pageMeta.ogTitle.startsWith('Airbnb: Vacation Rentals'))
-    ) {
-      throw new ListingScrapeError(
-        'Airbnb blocked the scrape for this listing. Set AIRBNB_COOKIE in .env with a logged-in browser cookie, or retry later.',
+  return withListingPage(
+    url,
+    async (page, payloads) => {
+      const pageMeta = await readPageMeta(page)
+      const blocked = payloads.some((payload) =>
+        JSON.stringify(payload).includes('PERMISSION_DENIED'),
       )
-    }
 
-    const listing = extractListingFromPayloads(airbnbId, pageMeta, payloads)
-    const calendarBlocks = parseCalendarBlocks(payloads)
-    return { ...listing, calendarBlocks }
-  })
+      if (
+        blocked &&
+        pageMeta.h1 === 'Oops!' &&
+        (!pageMeta.ogTitle ||
+          pageMeta.ogTitle.startsWith('Airbnb: Vacation Rentals'))
+      ) {
+        throw new ListingScrapeError(
+          'Airbnb blocked the scrape for this listing. Set AIRBNB_COOKIE in .env with a logged-in browser cookie, or retry later.',
+        )
+      }
+
+      const listing = extractListingFromPayloads(airbnbId, pageMeta, payloads)
+      const calendarBlocks = await buildCalendarBlocks(
+        payloads,
+        page,
+        airbnbId,
+        options?.onLog,
+      )
+      const pricedBlocks = calendarBlocks.filter(
+        (block) => block.available && block.price != null,
+      ).length
+      options?.onLog?.(
+        `Calendar blocks: ${calendarBlocks.length} total, ${pricedBlocks} with prices`,
+      )
+      return { ...listing, calendarBlocks }
+    },
+    airbnbId,
+  )
 }
 
 export function listingMetadataFromScrape(

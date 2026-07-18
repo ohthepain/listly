@@ -1,5 +1,7 @@
 import { Hono } from 'hono'
 import { prisma } from '../db'
+import { enqueueScrapeListing } from '../jobs/queue'
+import { ensureScrapeTarget } from '../listings/upsert'
 import type { ListingDetail, ListingSummary, SnapshotSummary } from '../../types/api'
 import {
   applyTimelineAt,
@@ -176,4 +178,20 @@ listingDetailRoutes.get('/:id/timeline', async (c) => {
   })
 
   return c.json({ timeline })
+})
+
+listingDetailRoutes.post('/:id/scrape', async (c) => {
+  const id = c.req.param('id')
+  const listing = await prisma.listing.findUnique({ where: { id } })
+  if (!listing) return c.notFound()
+  if (!listing.airbnbId) {
+    return c.text('Listing has no Airbnb id', 400)
+  }
+
+  await ensureScrapeTarget(
+    listing.airbnbId,
+    listing.url ?? `https://www.airbnb.com/rooms/${listing.airbnbId}`,
+  )
+  const jobId = await enqueueScrapeListing(listing.airbnbId)
+  return c.json({ ok: true, jobId, queued: true }, 202)
 })

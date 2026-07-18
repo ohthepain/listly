@@ -1,19 +1,50 @@
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
 import type { ListingSummary } from '../types/api'
+import {
+  enqueueListingScrape,
+  fetchListingDetail,
+} from '../lib/api'
 import { useListingsStore } from '../stores/listings'
 import { useMapViewportStore } from '../stores/map-viewport'
 import { appMapStyle } from '../lib/tiles'
+import { ListingMapPopup } from './ListingMapPopup'
 
 type ListingMapProps = {
   onMarkerClick: (listing: ListingSummary) => void
 }
 
+type RescrapeState = 'idle' | 'loading' | 'queued' | 'error'
+
 function formatMarkerPrice(listing: ListingSummary): string {
   if (listing.availableTonight === false) return 'N/A'
   if (listing.priceTonight != null) return `$${listing.priceTonight}`
   return '—'
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function summaryFromDetail(
+  detail: Awaited<ReturnType<typeof fetchListingDetail>>,
+): ListingSummary {
+  return {
+    id: detail.id,
+    airbnbId: detail.airbnbId,
+    title: detail.title,
+    latitude: detail.latitude,
+    longitude: detail.longitude,
+    city: detail.city,
+    neighborhood: detail.neighborhood,
+    rating: detail.rating,
+    reviewCount: detail.reviewCount,
+    imageUrl: detail.imageUrl,
+    priceTonight: detail.priceTonight,
+    availableTonight: detail.availableTonight,
+  }
 }
 
 export function ListingMap({ onMarkerClick }: ListingMapProps) {
@@ -22,13 +53,20 @@ export function ListingMap({ onMarkerClick }: ListingMapProps) {
   const markersRef = useRef<Map<string, maplibregl.Marker>>(new Map())
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const popupRef = useRef<maplibregl.Popup | null>(null)
+  const popupContainerRef = useRef<HTMLDivElement | null>(null)
+  const popupRootRef = useRef<Root | null>(null)
+  const pollAbortRef = useRef<AbortController | null>(null)
 
   const listings = useListingsStore((s) => s.listings)
   const selectedId = useListingsStore((s) => s.selectedId)
+  const patchListing = useListingsStore((s) => s.patchListing)
   const setViewport = useMapViewportStore((s) => s.setViewport)
   const flyToTarget = useMapViewportStore((s) => s.flyToTarget)
   const clearFlyToTarget = useMapViewportStore((s) => s.clearFlyToTarget)
   const onBoundsChange = useListingsStore.getState().setLoading
+
+  const [rescrapeState, setRescrapeState] = useState<RescrapeState>('idle')
+  const [rescrapeError, setRescrapeError] = useState<string | null>(null)
 
   const syncBounds = useCallback(() => {
     const map = mapRef.current
@@ -55,6 +93,47 @@ export function ListingMap({ onMarkerClick }: ListingMapProps) {
       syncBounds()
     }, 1000)
   }, [syncBounds, onBoundsChange])
+
+  const handleRescrape = useCallback(
+    async (listingId: string) => {
+      pollAbortRef.current?.abort()
+      const controller = new AbortController()
+      pollAbortRef.current = controller
+
+      setRescrapeState('loading')
+      setRescrapeError(null)
+
+      try {
+        const before = await fetchListingDetail(listingId)
+        const scrapedAtBefore = before.lastScrapedAt
+        await enqueueListingScrape(listingId)
+        setRescrapeState('queued')
+
+        for (let attempt = 0; attempt < 120; attempt += 1) {
+          if (controller.signal.aborted) return
+          await sleep(2_500)
+          const detail = await fetchListingDetail(listingId)
+          if (
+            detail.lastScrapedAt &&
+            detail.lastScrapedAt !== scrapedAtBefore
+          ) {
+            patchListing(listingId, summaryFromDetail(detail))
+            setRescrapeState('idle')
+            return
+          }
+        }
+
+        setRescrapeState('error')
+        setRescrapeError('Scrape is taking longer than expected. Try again soon.')
+      } catch (e) {
+        setRescrapeState('error')
+        setRescrapeError(
+          e instanceof Error ? e.message : 'Failed to queue scrape',
+        )
+      }
+    },
+    [patchListing],
+  )
 
   useEffect(() => {
     const container = containerRef.current
@@ -85,7 +164,10 @@ export function ListingMap({ onMarkerClick }: ListingMapProps) {
     })
 
     return () => {
+      pollAbortRef.current?.abort()
       if (debounceRef.current) clearTimeout(debounceRef.current)
+      popupRootRef.current?.unmount()
+      popupRootRef.current = null
       popupRef.current?.remove()
       for (const marker of markersRef.current.values()) marker.remove()
       markersRef.current.clear()
@@ -139,29 +221,50 @@ export function ListingMap({ onMarkerClick }: ListingMapProps) {
   }, [listings, selectedId, onMarkerClick])
 
   useEffect(() => {
+    setRescrapeState('idle')
+    setRescrapeError(null)
+    pollAbortRef.current?.abort()
+  }, [selectedId])
+
+  useEffect(() => {
     const map = mapRef.current
     const popup = popupRef.current
     if (!map || !popup || !selectedId) {
       popup?.remove()
       return
     }
+
     const listing = listings.find((l) => l.id === selectedId)
     if (!listing || listing.latitude == null || listing.longitude == null) {
       popup.remove()
       return
     }
 
+    if (!popupContainerRef.current) {
+      popupContainerRef.current = document.createElement('div')
+    }
+    const container = popupContainerRef.current
+
+    if (!popupRootRef.current) {
+      popupRootRef.current = createRoot(container)
+    }
+
+    popupRootRef.current.render(
+      <ListingMapPopup
+        listing={listing}
+        rescrapeState={rescrapeState}
+        rescrapeError={rescrapeError}
+        onRescrape={() => {
+          void handleRescrape(listing.id)
+        }}
+      />,
+    )
+
     popup
       .setLngLat([listing.longitude, listing.latitude])
-      .setHTML(
-        `<div style="min-width:180px">
-          <div style="font-weight:600;margin-bottom:4px">${listing.title}</div>
-          <div style="font-size:13px;color:#717171">${listing.neighborhood ?? listing.city ?? ''}</div>
-          <div style="margin-top:8px;font-weight:600">${formatMarkerPrice(listing)}<span style="font-weight:400;color:#717171"> / night</span></div>
-        </div>`,
-      )
+      .setDOMContent(container)
       .addTo(map)
-  }, [selectedId, listings])
+  }, [selectedId, listings, rescrapeState, rescrapeError, handleRescrape])
 
   useEffect(() => {
     const map = mapRef.current
