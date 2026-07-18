@@ -1,0 +1,17 @@
+# Optional isolated Postgres — not needed if you use the shared DB on port 5432.
+# Start with: docker compose up -d
+services:
+  postgres:
+    profiles: ["isolated-db"]
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: airbnb
+      POSTGRES_PASSWORD: airbnb
+      POSTGRES_DB: airbnb_scraper
+    ports:
+      - "5434:5432"
+    volumes:
+      - airbnb_scraper_postgres:/var/lib/postgresql/data
+
+volumes:
+  airbnb_scraper_postgres:
