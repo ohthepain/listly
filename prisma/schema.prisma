@@ -153,3 +153,16 @@ model PortfolioListing {
   @@index([userId, createdAt])
   @@map("portfolio_listing")
 }
+
+model JobLogEntry {
+  id      String   @id @default(cuid())
+  jobId   String
+  seq     Int
+  ts      DateTime
+  level   String
+  message String   @db.Text
+
+  @@unique([jobId, seq])
+  @@index([jobId, seq])
+  @@map("job_log_entry")
+}

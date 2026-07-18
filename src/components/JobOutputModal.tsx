@@ -207,11 +207,14 @@ export function JobOutputModal({
         {logsInProcessOnly ? (
           <p className="border-b border-[var(--line)] bg-[var(--surface)] px-5 py-2 text-xs text-[var(--ink-soft)]">
             Live logs are kept in the dev server process memory. If you run a
-            separate worker, start jobs via this page while{' '}
-            <code className="font-mono">pnpm dev</code> is running, or watch the
-            worker terminal instead.
+            separate worker, logs are persisted to the database and will still
+            appear here after the job finishes.
           </p>
-        ) : null}
+        ) : (
+          <p className="border-b border-[var(--line)] bg-[var(--surface)] px-5 py-2 text-xs text-[var(--ink-soft)]">
+            Loaded persisted job logs from the database.
+          </p>
+        )}
 
         {err ? (
           <p className="px-5 py-3 text-sm text-red-600">{err}</p>

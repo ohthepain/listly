@@ -13,6 +13,18 @@ const MAX_JOBS = 500
 const SUPPORTED_JOB_QUEUES = [SCRAPE_LISTINGS_QUEUE] as const
 type SupportedJobQueue = (typeof SUPPORTED_JOB_QUEUES)[number]
 
+function serializeJobTimestamps(job: {
+  createdOn: Date
+  startedOn: Date | null
+  completedOn: Date | null
+}) {
+  return {
+    createdOn: job.createdOn.toISOString(),
+    startedOn: job.startedOn ? job.startedOn.toISOString() : null,
+    completedOn: job.completedOn ? job.completedOn.toISOString() : null,
+  }
+}
+
 adminRoutes.get('/pgboss/jobs', async (c) => {
   const boss = await getBoss()
   const requestedQueue = c.req.query('queue')?.trim()
@@ -60,9 +72,7 @@ adminRoutes.get('/pgboss/jobs', async (c) => {
       data: j.data,
       retryCount: j.retryCount,
       retryLimit: j.retryLimit,
-      createdOn: j.createdOn.toISOString(),
-      startedOn: j.startedOn.toISOString(),
-      completedOn: j.completedOn ? j.completedOn.toISOString() : null,
+      ...serializeJobTimestamps(j),
       output: j.output,
     })),
   })
@@ -138,7 +148,7 @@ adminRoutes.get('/pgboss/jobs/:id', async (c) => {
   if (!job) return c.notFound()
 
   const after = Number(c.req.query('after') ?? 0)
-  const logSlice = getJobLogs(id, Number.isFinite(after) ? after : 0)
+  const logSlice = await getJobLogs(id, Number.isFinite(after) ? after : 0)
 
   return c.json({
     queue: queueName,
@@ -149,15 +159,13 @@ adminRoutes.get('/pgboss/jobs/:id', async (c) => {
       data: job.data,
       retryCount: job.retryCount,
       retryLimit: job.retryLimit,
-      createdOn: job.createdOn.toISOString(),
-      startedOn: job.startedOn.toISOString(),
-      completedOn: job.completedOn ? job.completedOn.toISOString() : null,
+      ...serializeJobTimestamps(job),
       output: job.output,
     },
     logs: logSlice.lines,
     nextCursor: logSlice.nextCursor,
     totalLogLines: logSlice.total,
-    logsInProcessOnly: true,
+    logsInProcessOnly: !logSlice.persisted,
   })
 })
 

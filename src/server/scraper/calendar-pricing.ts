@@ -88,6 +88,152 @@ function readDayState(record: Record<string, unknown>): CalendarDayState | null 
   }
 }
 
+function summarizeRawCalendarRecord(record: Record<string, unknown>) {
+  const priceFields = collectPriceFields(record)
+  return {
+    calendarDate: firstString([
+      record.calendarDate,
+      record.date,
+      record.isoDate,
+      record.day,
+    ]),
+    available: record.available,
+    bookable: record.bookable,
+    availableForCheckin: record.availableForCheckin,
+    availableForCheckout: record.availableForCheckout,
+    minNights: record.minNights ?? record.minimumNights ?? record.minStay,
+    maxNights: record.maxNights ?? record.maximumNights ?? record.maxStay,
+    priceFields,
+  }
+}
+
+export type CalendarDayDebugEntry = {
+  date: string
+  parsed: CalendarDayState
+  raw: ReturnType<typeof summarizeRawCalendarRecord>
+}
+
+function collectCalendarDayDebugEntries(
+  payloads: unknown[],
+): CalendarDayDebugEntry[] {
+  const entries = new Map<string, CalendarDayDebugEntry>()
+
+  const remember = (record: Record<string, unknown>) => {
+    const state = readDayState(record)
+    if (!state) return
+    const date = firstString([
+      record.calendarDate,
+      record.date,
+      record.isoDate,
+      record.day,
+    ])
+    if (!date) return
+    entries.set(date.slice(0, 10), {
+      date: date.slice(0, 10),
+      parsed: state,
+      raw: summarizeRawCalendarRecord(record),
+    })
+  }
+
+  for (const root of flattenNiobePayloads(payloads)) {
+    const calendarMonths = deepCollect(root, (key) =>
+      [
+        'calendarMonths',
+        'calendarMonth',
+        'months',
+        'availabilityCalendar',
+        'pdpAvailabilityCalendar',
+      ].includes(key),
+    )
+
+    for (const month of calendarMonths) {
+      deepCollect(month, (key, value) => {
+        if (
+          key !== 'days' &&
+          key !== 'calendarDays' &&
+          key !== 'availabilityDays'
+        ) {
+          return false
+        }
+        return Array.isArray(value)
+      }).forEach((days) => {
+        if (!Array.isArray(days)) return
+        for (const day of days) {
+          if (typeof day !== 'object' || day === null) continue
+          remember(day as Record<string, unknown>)
+        }
+        return false
+      })
+    }
+
+    const dayNodes = deepCollect(root, (_key, value) => {
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        return false
+      }
+      const record = value as Record<string, unknown>
+      const date = firstString([
+        record.calendarDate,
+        record.date,
+        record.isoDate,
+      ])
+      if (!date || !/^\d{4}-\d{2}-\d{2}/.test(date)) return false
+      return (
+        'available' in record ||
+        'bookable' in record ||
+        'availableForCheckin' in record ||
+        Object.keys(record).some((key) => /price|rate/i.test(key))
+      )
+    })
+
+    for (const day of dayNodes) {
+      if (typeof day !== 'object' || day === null) continue
+      remember(day as Record<string, unknown>)
+    }
+  }
+
+  return [...entries.values()].sort((a, b) => a.date.localeCompare(b.date))
+}
+
+function logCalendarParseDebug(
+  entries: CalendarDayDebugEntry[],
+  log: ScrapeLogFn,
+) {
+  const available = entries.filter((entry) => entry.parsed.available)
+  const unavailableSample = entries
+    .filter((entry) => !entry.parsed.available)
+    .slice(0, 5)
+
+  log(`Calendar entries parsed: ${entries.length} day(s)`)
+
+  if (available.length > 0) {
+    log(`Available calendar entries (${available.length}):`)
+    for (const entry of available) {
+      log(
+        `  ${entry.date} ${JSON.stringify({
+          parsed: entry.parsed,
+          raw: entry.raw,
+        })}`,
+      )
+    }
+  } else {
+    log('Available calendar entries: none')
+  }
+
+  if (unavailableSample.length > 0) {
+    log(
+      `Unavailable calendar sample (${unavailableSample.length} of ${entries.length - available.length}):`,
+    )
+    for (const entry of unavailableSample) {
+      log(
+        `  ${entry.date} ${JSON.stringify({
+          parsed: entry.parsed,
+          raw: entry.raw,
+        })}`,
+      )
+    }
+  }
+}
+
 export function parseCalendarDays(
   payloads: unknown[],
 ): Map<string, CalendarDayState> {
@@ -229,13 +375,36 @@ export function extractBookItNightlyPrice(
   for (const display of displays) {
     if (typeof display !== 'object' || display === null) continue
     const record = display as Record<string, unknown>
-    const direct =
+    const primaryLine =
+      typeof record.primaryLine === 'object' && record.primaryLine !== null
+        ? (record.primaryLine as Record<string, unknown>)
+        : null
+    const qualifier =
+      typeof primaryLine?.qualifier === 'string'
+        ? primaryLine.qualifier.toLowerCase()
+        : ''
+
+    const lineAmount =
+      extractPrice(primaryLine?.discountedPrice) ??
+      extractPrice(primaryLine?.originalPrice) ??
       extractPrice(record.primaryLine) ??
       extractPrice(record.secondaryLine) ??
       extractPrice(record.discountedPrice) ??
       extractPrice(record.originalPrice) ??
       extractPrice(record.price)
-    if (direct != null) return direct
+
+    if (lineAmount != null) {
+      if (qualifier.includes('month') && nights > 0) {
+        return Math.round(lineAmount / nights)
+      }
+      if (qualifier.includes('night') || qualifier.includes('total')) {
+        return Math.round(lineAmount)
+      }
+      if (nights > 1 && lineAmount > 300) {
+        return Math.round(lineAmount / nights)
+      }
+      return Math.round(lineAmount)
+    }
 
     const total =
       extractPrice(record.total) ??
@@ -364,6 +533,9 @@ export async function buildCalendarBlocks(
   onLog?: ScrapeLogFn,
 ): Promise<ScrapedCalendarBlock[]> {
   const log = onLog ?? (() => {})
+  const calendarDebugEntries = collectCalendarDayDebugEntries(payloads)
+  logCalendarParseDebug(calendarDebugEntries, log)
+
   const dayMap = parseCalendarDays(payloads)
   const diagnosis = diagnoseCalendarPricing(payloads)
 
@@ -417,8 +589,16 @@ export async function buildCalendarBlocks(
 
         const nightly = extractBookItNightlyPrice(payload, probe.nights)
         if (nightly == null) {
+          const unavailability = deepCollect(
+            payload,
+            (key) => key === 'unavailabilityMessage',
+          )
+            .map((value) => (typeof value === 'string' ? value : null))
+            .find(Boolean)
           log(
-            `BookIt ${probe.checkIn} → no nightly price in response`,
+            `BookIt ${probe.checkIn} → no nightly price${
+              unavailability ? ` (${unavailability})` : ''
+            }`,
             'error',
           )
           continue

@@ -17,8 +17,26 @@ const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined
 }
 
-export const prisma = globalForPrisma.prisma ?? new PrismaClient({ adapter })
+function createPrismaClient() {
+  return new PrismaClient({ adapter })
+}
 
-if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma
+function getPrismaClient(): PrismaClient {
+  const cached = globalForPrisma.prisma
+  if (cached && 'jobLogEntry' in cached) {
+    return cached
+  }
+  const client = createPrismaClient()
+  globalForPrisma.prisma = client
+  return client
+}
+
+export const prisma = new Proxy({} as PrismaClient, {
+  get(_target, prop, receiver) {
+    const client = getPrismaClient()
+    const value = Reflect.get(client, prop, receiver)
+    return typeof value === 'function' ? value.bind(client) : value
+  },
+})
 
 export { pool }

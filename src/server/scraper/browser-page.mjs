@@ -114,6 +114,7 @@ export async function fetchAvailabilityCalendar(args) {
         'X-Airbnb-GraphQL-Platform': 'web',
         'X-Airbnb-GraphQL-Platform-Client': 'minimalist-niobe',
         'X-Niobe-Short-Circuited': 'true',
+        'X-Airbnb-Supports-Airlock-V2': 'true',
       },
     },
   )
@@ -187,32 +188,27 @@ export async function fetchBookItQuote(args) {
   const locale = document.documentElement.lang?.trim() || 'en-US'
   const currency =
     document.documentElement.getAttribute('data-currency')?.trim() || 'USD'
+  const listingRelay = btoa(`DemandStayListing:${listingId}`)
   const variables = {
-    id: btoa(`StayListing:${listingId}`),
-    demandStayListingId: btoa(`DemandStayListing:${listingId}`),
-    checkIn,
-    checkOut,
-    adults: '1',
-    children: '0',
-    infants: '0',
-    pets: 0,
-    guestCounts: {
-      adults: 1,
-      children: 0,
-      infants: 0,
-      pets: 0,
-    },
+    id: listingRelay,
     dateRange: {
-      checkIn,
-      checkOut,
+      startDate: checkIn,
+      endDate: checkOut,
     },
-    includePdpMigrationBookItSidebarFragment: true,
+    guestCounts: {
+      numberOfAdults: 1,
+    },
     includePdpMigrationBookItCalendarSheetFragment: true,
-    includePdpMigrationBookItFloatingFooterFragment: true,
-    includePdpMigrationBookItNavFragment: true,
-    includeOverviewMerchandisingTipsFragment: true,
-    includePdpMigrationBookItNonExperiencedGuestFragment: false,
-    privateBooking: false,
+    includePdpMigrationBookItFloatingFooterFragment: false,
+    includePdpMigrationBookItNavFragment: false,
+    includePdpMigrationBookItSidebarFragment: true,
+    includePdpMigrationCancellationPolicyPickerModalFragment: false,
+    includeOverviewMerchandisingTipsFragment: false,
+    includeStaysPdpPriceHeatmapFragment: false,
+    priceHeatmapDateRange: {
+      startDate: checkIn,
+      endDate: checkOut,
+    },
   }
 
   const params = new URLSearchParams({
@@ -236,6 +232,7 @@ export async function fetchBookItQuote(args) {
         'X-Airbnb-GraphQL-Platform': 'web',
         'X-Airbnb-GraphQL-Platform-Client': 'minimalist-niobe',
         'X-Niobe-Short-Circuited': 'true',
+        'X-Airbnb-Supports-Airlock-V2': 'true',
       },
     },
   )

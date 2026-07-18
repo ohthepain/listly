@@ -12,7 +12,7 @@ type JobRow = {
   retryCount: number
   retryLimit: number
   createdOn: string
-  startedOn: string
+  startedOn: string | null
   completedOn: string | null
   output?: Record<string, unknown>
 }
