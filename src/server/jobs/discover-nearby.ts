@@ -43,7 +43,12 @@ export async function handleDiscoverNearbyBatch(
   for (const job of jobs) {
     const dryRun = job.data.dryRun === true
     const radiusKm = job.data.radiusKm ?? DEFAULT_DISCOVER_RADIUS_KM
-    const searchModes: string[] = ['map-radius']
+    const searchModes: string[] = [
+      'map-radius',
+      'flexible-dates',
+      'one-night',
+      'flexible-window',
+    ]
 
     appendJobLog(
       job.id,
@@ -70,7 +75,7 @@ export async function handleDiscoverNearbyBatch(
 
     appendJobLog(
       job.id,
-      `Discovering comps near ${seedListing.title} (${lat.toFixed(4)}, ${lng.toFixed(4)}) — ${radiusKm}km (~${(radiusKm / 1.609).toFixed(1)} mi)${seedListing.city ? `, city: ${seedListing.city}` : ''}`,
+      `Discovering comps near ${seedListing.title} (${lat.toFixed(4)}, ${lng.toFixed(4)}) — ${radiusKm}km (~${(radiusKm / 1.609).toFixed(1)} mi)${seedListing.city ? `, city: ${seedListing.city}` : ''}. Using flexible + dated Airbnb searches with pagination.`,
     )
 
     const discoveredIds = await discoverNearbyListingIds({

@@ -199,13 +199,19 @@ export function ListingMap({ onMarkerClick }: ListingMapProps) {
 
     mapRef.current = map
     popupRef.current = new maplibregl.Popup({
-      closeButton: true,
+      closeButton: false,
       closeOnClick: false,
       className: 'listing-popup',
       offset: 16,
     })
 
+    const onMapClick = () => {
+      useListingsStore.getState().setSelectedId(null)
+    }
+    map.on('click', onMapClick)
+
     return () => {
+      map.off('click', onMapClick)
       pollAbortRef.current?.abort()
       if (debounceRef.current) clearTimeout(debounceRef.current)
       popupRootRef.current?.unmount()

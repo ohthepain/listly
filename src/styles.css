@@ -52,7 +52,9 @@ body {
   font-size: 13px;
   font-weight: 600;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
   white-space: nowrap;
 }
 
@@ -121,22 +123,40 @@ body {
 }
 
 .listing-popup .maplibregl-popup-content {
-  padding: 12px;
-  border-radius: 12px;
+  padding: 14px;
+  border-radius: 14px;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
+  width: max-content;
+  max-width: min(92vw, 480px);
 }
 
 .listing-popup-body {
   display: flex;
-  gap: 12px;
-  min-width: 240px;
-  max-width: 280px;
+  gap: 14px;
+  min-width: 300px;
+  width: max-content;
 }
 
 .listing-popup-content {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  width: max-content;
+  min-width: 300px;
+}
+
+.listing-popup-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.listing-popup-stats {
+  width: 100%;
+  font-size: 13px;
+  color: var(--ink-soft);
 }
 
 .listing-popup-actions {
@@ -144,6 +164,9 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.listing-popup-meta > .listing-popup-actions:not(:first-child) {
   padding-top: 10px;
   border-top: 1px solid var(--line);
 }
@@ -217,10 +240,10 @@ body {
 }
 
 .listing-popup-thumb {
-  width: 72px;
-  height: 72px;
+  width: 96px;
+  height: 96px;
   flex-shrink: 0;
-  border-radius: 10px;
+  border-radius: 12px;
   object-fit: cover;
   background: var(--surface);
 }
@@ -238,9 +261,26 @@ body {
 }
 
 .listing-popup-title {
-  font-size: 14px;
+  max-width: 200px;
+  font-size: 15px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.listing-popup-availability {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.listing-popup-availability-label {
+  font-weight: 600;
+  color: var(--ink);
 }
 
 .listing-popup-location {
@@ -250,8 +290,8 @@ body {
 }
 
 .listing-popup-price {
-  margin-top: 8px;
-  font-size: 14px;
+  margin-top: 10px;
+  font-size: 15px;
   font-weight: 600;
 }
 
