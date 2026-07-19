@@ -29,16 +29,20 @@ export type ListingSummary = {
   imageUrl: string | null
   priceTonight: number | null
   availableTonight: boolean | null
-}
-
-export type ListingDetail = ListingSummary & {
-  url: string | null
-  country: string | null
+  nextAvailablePrice: number | null
+  nextAvailableDate: string | null
   propertyType: string | null
   roomType: string | null
   bedrooms: number | null
   bathrooms: number | null
   beds: number | null
+  inPortfolio: boolean
+  discoveredNearby: boolean
+}
+
+export type ListingDetail = ListingSummary & {
+  url: string | null
+  country: string | null
   maxGuests: number | null
   lastScrapedAt: string | null
 }
@@ -76,3 +80,7 @@ export type PortfolioListingItem = {
     reviewCount: number | null
   }
 }
+
+export type CompStatus = 'comp' | 'not_comp' | 'unknown'
+
+export type ListingCompStatuses = Record<string, CompStatus>

@@ -26,6 +26,52 @@ type JobDetailPayload = {
   logsInProcessOnly: boolean
 }
 
+type DiscoverNearbyOutput = {
+  discoveredCount?: number
+  newCount?: number
+  updatedCount?: number
+  scrapedOk?: number
+  scrapedFailed?: number
+  radiusKm?: number
+  seedTitle?: string
+  searchModes?: string[]
+}
+
+function formatDiscoverSummary(output: DiscoverNearbyOutput) {
+  const parts: string[] = []
+  if (output.seedTitle) {
+    parts.push(`Seed: ${output.seedTitle}`)
+  }
+  if (output.radiusKm != null) {
+    parts.push(
+      `Radius: ${output.radiusKm}km (~${(output.radiusKm / 1.609).toFixed(1)} mi)`,
+    )
+  }
+  if (output.searchModes?.length) {
+    parts.push(`Search: ${output.searchModes.join(', ')}`)
+  }
+  if (output.discoveredCount != null) {
+    parts.push(`${output.discoveredCount} candidate(s) found`)
+  }
+  if (output.newCount != null || output.updatedCount != null) {
+    parts.push(
+      `${output.newCount ?? 0} new, ${output.updatedCount ?? 0} updated`,
+    )
+  }
+  if (output.scrapedOk != null) {
+    parts.push(
+      `${output.scrapedOk} scraped OK${output.scrapedFailed ? `, ${output.scrapedFailed} failed` : ''}`,
+    )
+  }
+  return parts.join(' · ')
+}
+
+function isDiscoverNearbyOutput(
+  output: Record<string, unknown>,
+): output is DiscoverNearbyOutput {
+  return 'discoveredCount' in output || 'seedListingId' in output
+}
+
 type JobOutputModalProps = {
   jobId: string
   queue?: string
@@ -237,6 +283,17 @@ export function JobOutputModal({
             ))
           )}
         </pre>
+
+        {job?.output && isDiscoverNearbyOutput(job.output) ? (
+          <div className="border-b border-[var(--line)] bg-[var(--surface)] px-5 py-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--ink-soft)]">
+              Comp discovery summary
+            </p>
+            <p className="mt-1 text-sm text-[var(--ink)]">
+              {formatDiscoverSummary(job.output)}
+            </p>
+          </div>
+        ) : null}
 
         {job?.output ? (
           <div className="max-h-48 overflow-auto border-t border-[var(--line)] px-5 py-3">

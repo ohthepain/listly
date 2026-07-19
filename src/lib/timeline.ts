@@ -197,3 +197,28 @@ export function tonightFromBlocks(
   }
   return { price: null, available: null }
 }
+
+export function nextAvailableFromBlocks(
+  blocks: DateBlock[],
+  fromDate: Date,
+  horizonDays = 365,
+): { price: number | null; date: string | null } {
+  const start = new Date(fromDate)
+  start.setUTCDate(start.getUTCDate() + 1)
+  const end = new Date(fromDate)
+  end.setUTCDate(end.getUTCDate() + horizonDays)
+
+  for (let d = new Date(start); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
+    const key = toDateOnlyString(d)
+    for (const block of blocks) {
+      if (key >= block.startDate && key <= block.endDate) {
+        if (block.available) {
+          return { price: block.price, date: key }
+        }
+        break
+      }
+    }
+  }
+
+  return { price: null, date: null }
+}

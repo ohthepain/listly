@@ -67,6 +67,11 @@ model Verification {
   @@map("verification")
 }
 
+enum PortfolioCompStatus {
+  COMP
+  NOT_COMP
+}
+
 model Listing {
   id           String   @id @default(cuid())
   airbnbId     String?  @unique
@@ -87,12 +92,14 @@ model Listing {
   reviewCount  Int?
   imageUrl     String?
   active       Boolean  @default(true)
+  discoveredNearby Boolean @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   snapshots         Snapshot[]
   calendarBlocks    CalendarBlock[]
   portfolioListings PortfolioListing[]
+  portfolioComps    PortfolioComp[]
 
   @@index([active])
   @@index([latitude, longitude])
@@ -130,13 +137,15 @@ model CalendarBlock {
 }
 
 model ScrapeTarget {
-  id        String   @id @default(cuid())
-  airbnbId  String   @unique
-  url       String?
-  enabled   Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id            String   @id @default(cuid())
+  airbnbId      String   @unique
+  url           String?
+  enabled       Boolean  @default(true)
+  seedListingId String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
+  @@index([seedListingId])
   @@map("scrape_target")
 }
 
@@ -149,9 +158,26 @@ model PortfolioListing {
   nickname  String?
   createdAt DateTime @default(now())
 
+  comps PortfolioComp[]
+
   @@unique([userId, listingId])
   @@index([userId, createdAt])
   @@map("portfolio_listing")
+}
+
+model PortfolioComp {
+  id                 String              @id @default(cuid())
+  portfolioListingId String
+  portfolioListing   PortfolioListing    @relation(fields: [portfolioListingId], references: [id], onDelete: Cascade)
+  compListingId      String
+  compListing        Listing             @relation(fields: [compListingId], references: [id], onDelete: Cascade)
+  status             PortfolioCompStatus
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  @@unique([portfolioListingId, compListingId])
+  @@index([compListingId])
+  @@map("portfolio_comp")
 }
 
 model JobLogEntry {

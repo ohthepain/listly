@@ -1,25 +1,19 @@
 import { Hono } from 'hono'
 import { prisma } from '../db'
-import { enqueueScrapeListing } from '../jobs/queue'
+import { enqueueDiscoverNearby, enqueueScrapeListing } from '../jobs/queue'
 import { ensureScrapeTarget } from '../listings/upsert'
-import type { ListingDetail, ListingSummary, SnapshotSummary } from '../../types/api'
+import { listingToSummary } from '../listings/summary'
+import { getSessionUserId } from '../session'
+import type { CompStatus, ListingDetail, SnapshotSummary } from '../../types/api'
 import {
-  applyTimelineAt,
   buildTimeline,
   parseDateOnly,
   toDateBlock,
   toDateOnlyString,
-  tonightFromBlocks,
 } from '../timeline'
 
 export const listingsCollectionRoutes = new Hono()
 export const listingDetailRoutes = new Hono()
-
-function decimalToNumber(value: unknown): number | null {
-  if (value == null) return null
-  const n = Number(value)
-  return Number.isFinite(n) ? n : null
-}
 
 async function latestSnapshotForListing(listingId: string) {
   return prisma.snapshot.findFirst({
@@ -27,47 +21,6 @@ async function latestSnapshotForListing(listingId: string) {
     orderBy: { observedAt: 'desc' },
     include: { calendarBlocks: true },
   })
-}
-
-async function listingToSummary(
-  listing: Awaited<ReturnType<typeof prisma.listing.findMany>>[number],
-  tonight = new Date(),
-): Promise<ListingSummary> {
-  const snap = await latestSnapshotForListing(listing.id)
-  let priceTonight: number | null = null
-  let availableTonight: boolean | null = null
-  if (snap) {
-    const timeline = buildTimeline({
-      startDate: parseDateOnly(toDateOnlyString(tonight)),
-      snapshots: [
-        {
-          observedAt: snap.observedAt,
-          blocks: snap.calendarBlocks.map(toDateBlock),
-        },
-      ],
-    })
-    const tonightState = tonightFromBlocks(
-      applyTimelineAt({ timeline, asOf: snap.observedAt }),
-      tonight,
-    )
-    priceTonight = tonightState.price
-    availableTonight = tonightState.available
-  }
-
-  return {
-    id: listing.id,
-    airbnbId: listing.airbnbId,
-    title: listing.title,
-    latitude: decimalToNumber(listing.latitude),
-    longitude: decimalToNumber(listing.longitude),
-    city: listing.city,
-    neighborhood: listing.neighborhood,
-    rating: listing.rating,
-    reviewCount: listing.reviewCount,
-    imageUrl: listing.imageUrl,
-    priceTonight,
-    availableTonight,
-  }
 }
 
 listingsCollectionRoutes.get('/', async (c) => {
@@ -89,18 +42,43 @@ listingsCollectionRoutes.get('/in-bounds', async (c) => {
     return c.text('north, south, east, west are required', 400)
   }
 
+  const userId = await getSessionUserId(c.req.raw.headers)
+  const portfolioListingIds = userId
+    ? new Set(
+        (
+          await prisma.portfolioListing.findMany({
+            where: { userId },
+            select: { listingId: true },
+          })
+        ).map((row) => row.listingId),
+      )
+    : null
+
   const listingsInBounds = await prisma.listing.findMany({
     where: {
       active: true,
       latitude: { gte: south, lte: north },
       longitude: { gte: west, lte: east },
+      ...(portfolioListingIds
+        ? {
+            OR: [
+              { id: { in: [...portfolioListingIds] } },
+              { discoveredNearby: true },
+            ],
+          }
+        : {}),
     },
     orderBy: { title: 'asc' },
   })
 
   const tonight = new Date()
   const listings = await Promise.all(
-    listingsInBounds.map((listing) => listingToSummary(listing, tonight)),
+    listingsInBounds.map((listing) =>
+      listingToSummary(listing, {
+        tonight,
+        portfolioListingIds: portfolioListingIds ?? undefined,
+      }),
+    ),
   )
 
   return c.json({ listings })
@@ -111,8 +89,20 @@ listingDetailRoutes.get('/:id', async (c) => {
   const listing = await prisma.listing.findUnique({ where: { id } })
   if (!listing) return c.notFound()
 
+  const userId = await getSessionUserId(c.req.raw.headers)
+  const portfolioListingIds = userId
+    ? new Set(
+        (
+          await prisma.portfolioListing.findMany({
+            where: { userId },
+            select: { listingId: true },
+          })
+        ).map((row) => row.listingId),
+      )
+    : undefined
+
   const snap = await latestSnapshotForListing(id)
-  const summary = await listingToSummary(listing)
+  const summary = await listingToSummary(listing, { portfolioListingIds })
 
   const detail: ListingDetail = {
     ...summary,
@@ -194,4 +184,146 @@ listingDetailRoutes.post('/:id/scrape', async (c) => {
   )
   const jobId = await enqueueScrapeListing(listing.airbnbId)
   return c.json({ ok: true, jobId, queued: true }, 202)
+})
+
+listingDetailRoutes.post('/:id/discover-nearby', async (c) => {
+  const id = c.req.param('id')
+  const userId = await getSessionUserId(c.req.raw.headers)
+  if (!userId) return c.text('Unauthorized', 401)
+
+  const inPortfolio = await prisma.portfolioListing.findFirst({
+    where: { userId, listingId: id },
+  })
+  if (!inPortfolio) {
+    return c.text('Listing must be in your portfolio', 403)
+  }
+
+  const listing = await prisma.listing.findUnique({ where: { id } })
+  if (!listing) return c.notFound()
+  if (listing.latitude == null || listing.longitude == null) {
+    return c.text('Listing is missing coordinates', 400)
+  }
+
+  const body = await c.req.json().catch(() => ({}))
+  const radiusKm =
+    typeof body === 'object' &&
+    body !== null &&
+    typeof (body as Record<string, unknown>).radiusKm === 'number'
+      ? (body as { radiusKm: number }).radiusKm
+      : undefined
+
+  const jobId = await enqueueDiscoverNearby({
+    seedListingId: id,
+    radiusKm,
+  })
+
+  return c.json({ ok: true, jobId, queued: true }, 202)
+})
+
+const COMP_STATUSES = new Set<CompStatus>(['comp', 'not_comp', 'unknown'])
+
+async function compStatusesForListing(
+  userId: string,
+  compListingId: string,
+): Promise<Record<string, CompStatus>> {
+  const portfolioItems = await prisma.portfolioListing.findMany({
+    where: { userId },
+    select: { id: true },
+    orderBy: { createdAt: 'asc' },
+  })
+
+  const rows = await prisma.portfolioComp.findMany({
+    where: {
+      compListingId,
+      portfolioListingId: { in: portfolioItems.map((item) => item.id) },
+    },
+    select: { portfolioListingId: true, status: true },
+  })
+
+  const byPortfolioId = new Map(
+    rows.map((row) => [
+      row.portfolioListingId,
+      row.status === 'COMP' ? ('comp' as const) : ('not_comp' as const),
+    ]),
+  )
+
+  return Object.fromEntries(
+    portfolioItems.map((item) => [item.id, byPortfolioId.get(item.id) ?? 'unknown']),
+  )
+}
+
+listingDetailRoutes.get('/:id/comp-status', async (c) => {
+  const id = c.req.param('id')
+  const userId = await getSessionUserId(c.req.raw.headers)
+  if (!userId) return c.text('Unauthorized', 401)
+
+  const listing = await prisma.listing.findUnique({ where: { id } })
+  if (!listing) return c.notFound()
+
+  const statuses = await compStatusesForListing(userId, id)
+  return c.json({ statuses })
+})
+
+listingDetailRoutes.put('/:id/comp-status', async (c) => {
+  const id = c.req.param('id')
+  const userId = await getSessionUserId(c.req.raw.headers)
+  if (!userId) return c.text('Unauthorized', 401)
+
+  const listing = await prisma.listing.findUnique({ where: { id } })
+  if (!listing) return c.notFound()
+
+  const body = await c.req.json().catch(() => null)
+  if (
+    !body ||
+    typeof body !== 'object' ||
+    typeof (body as Record<string, unknown>).portfolioListingId !== 'string' ||
+    typeof (body as Record<string, unknown>).status !== 'string'
+  ) {
+    return c.text('portfolioListingId and status are required', 400)
+  }
+
+  const { portfolioListingId, status } = body as {
+    portfolioListingId: string
+    status: CompStatus
+  }
+
+  if (!COMP_STATUSES.has(status)) {
+    return c.text('Invalid status', 400)
+  }
+
+  const portfolioListing = await prisma.portfolioListing.findFirst({
+    where: { id: portfolioListingId, userId },
+    select: { id: true, listingId: true },
+  })
+  if (!portfolioListing) return c.notFound()
+
+  if (portfolioListing.listingId === id) {
+    return c.text('A portfolio listing cannot be marked as its own comp', 400)
+  }
+
+  if (status === 'unknown') {
+    await prisma.portfolioComp.deleteMany({
+      where: { portfolioListingId, compListingId: id },
+    })
+  } else {
+    await prisma.portfolioComp.upsert({
+      where: {
+        portfolioListingId_compListingId: {
+          portfolioListingId,
+          compListingId: id,
+        },
+      },
+      create: {
+        portfolioListingId,
+        compListingId: id,
+        status: status === 'comp' ? 'COMP' : 'NOT_COMP',
+      },
+      update: {
+        status: status === 'comp' ? 'COMP' : 'NOT_COMP',
+      },
+    })
+  }
+
+  const statuses = await compStatusesForListing(userId, id)
+  return c.json({ statuses })
 })

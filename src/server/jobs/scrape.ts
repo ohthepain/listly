@@ -1,6 +1,7 @@
 import { prisma } from '../db'
 import { appendJobLog } from './job-log'
 import { scrapeListing } from '../scraper'
+import { persistScrapedListing } from './persist-scrape'
 
 export const SCRAPE_LISTINGS_QUEUE = 'scrape_listings'
 
@@ -63,69 +64,7 @@ export async function handleScrapeListingsBatch(
           continue
         }
 
-        const observedAt = new Date()
-        await prisma.$transaction(async (tx) => {
-          const listing = await tx.listing.upsert({
-            where: { airbnbId: target.airbnbId },
-            create: {
-              airbnbId: scraped.airbnbId,
-              url: scraped.url,
-              title: scraped.title,
-              latitude: scraped.latitude,
-              longitude: scraped.longitude,
-              city: scraped.city,
-              neighborhood: scraped.neighborhood,
-              country: scraped.country,
-              propertyType: scraped.propertyType,
-              roomType: scraped.roomType,
-              bedrooms: scraped.bedrooms,
-              bathrooms: scraped.bathrooms,
-              beds: scraped.beds,
-              maxGuests: scraped.maxGuests,
-              rating: scraped.rating,
-              reviewCount: scraped.reviewCount,
-              imageUrl: scraped.imageUrl,
-            },
-            update: {
-              url: scraped.url,
-              title: scraped.title,
-              latitude: scraped.latitude,
-              longitude: scraped.longitude,
-              city: scraped.city,
-              neighborhood: scraped.neighborhood,
-              country: scraped.country,
-              propertyType: scraped.propertyType,
-              roomType: scraped.roomType,
-              bedrooms: scraped.bedrooms,
-              bathrooms: scraped.bathrooms,
-              beds: scraped.beds,
-              maxGuests: scraped.maxGuests,
-              rating: scraped.rating,
-              reviewCount: scraped.reviewCount,
-              imageUrl: scraped.imageUrl,
-            },
-          })
-
-          const snapshot = await tx.snapshot.create({
-            data: {
-              listingId: listing.id,
-              observedAt,
-            },
-          })
-
-          if (scraped.calendarBlocks.length > 0) {
-            await tx.calendarBlock.createMany({
-              data: scraped.calendarBlocks.map((b) => ({
-                listingId: listing.id,
-                snapshotId: snapshot.id,
-                startDate: b.startDate,
-                endDate: b.endDate,
-                available: b.available,
-                price: b.price,
-              })),
-            })
-          }
-        })
+        await persistScrapedListing({ scraped })
 
         appendJobLog(
           job.id,

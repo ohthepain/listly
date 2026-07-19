@@ -8,6 +8,7 @@ import {
   persistListingSnapshot,
   upsertListingFromMetadata,
 } from '../listings/upsert'
+import { summariesForListingIds } from '../listings/summary'
 import { requireSessionUserId } from '../session'
 import { fetchListingWithCalendar } from '../scraper/metadata'
 import { parseAirbnbRoomId } from '../scraper/parse-url'
@@ -55,6 +56,47 @@ portfolioRoutes.get('/', async (c) => {
   })
 
   return c.json({ portfolio: items.map(toPortfolioItem) })
+})
+
+portfolioRoutes.get('/:id/comps', async (c) => {
+  const userId = await requireSessionUserId(c.req.raw.headers)
+  if (userId instanceof Response) return userId
+
+  const id = c.req.param('id')
+  const portfolioListing = await prisma.portfolioListing.findFirst({
+    where: { id, userId },
+    select: { id: true, listingId: true },
+  })
+  if (!portfolioListing) return c.notFound()
+
+  const compRows = await prisma.portfolioComp.findMany({
+    where: {
+      portfolioListingId: id,
+      status: 'COMP',
+    },
+    select: { compListingId: true },
+    orderBy: { updatedAt: 'desc' },
+  })
+
+  const portfolioListingIds = new Set(
+    (
+      await prisma.portfolioListing.findMany({
+        where: { userId },
+        select: { listingId: true },
+      })
+    ).map((row) => row.listingId),
+  )
+
+  const listingIds = [
+    portfolioListing.listingId,
+    ...compRows.map((row) => row.compListingId),
+  ]
+
+  const listings = await summariesForListingIds(listingIds, {
+    portfolioListingIds,
+  })
+
+  return c.json({ listings })
 })
 
 portfolioRoutes.post('/', async (c) => {

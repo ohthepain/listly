@@ -1,17 +1,23 @@
 import { Hono } from 'hono'
 import { getBoss } from '../jobs/boss'
 import { appendJobLog, getJobLogs } from '../jobs/job-log'
+import { DISCOVER_NEARBY_QUEUE } from '../jobs/discover-nearby'
 import { SCRAPE_LISTINGS_QUEUE } from '../jobs/scrape'
-import type { ScrapeListingsPayload } from '../jobs/scrape'
-import { enqueueScrapeListings } from '../jobs/queue'
+import { enqueueDiscoverNearby, enqueueScrapeListings } from '../jobs/queue'
 import { prisma } from '../db'
 import type { ScrapeStatus } from '../../types/api'
 
 export const adminRoutes = new Hono()
 
 const MAX_JOBS = 500
-const SUPPORTED_JOB_QUEUES = [SCRAPE_LISTINGS_QUEUE] as const
+const SUPPORTED_JOB_QUEUES = [SCRAPE_LISTINGS_QUEUE, DISCOVER_NEARBY_QUEUE] as const
 type SupportedJobQueue = (typeof SUPPORTED_JOB_QUEUES)[number]
+
+function resolveQueueName(requested?: string): SupportedJobQueue {
+  return SUPPORTED_JOB_QUEUES.includes(requested as SupportedJobQueue)
+    ? (requested as SupportedJobQueue)
+    : SCRAPE_LISTINGS_QUEUE
+}
 
 function serializeJobTimestamps(job: {
   createdOn: Date
@@ -27,16 +33,11 @@ function serializeJobTimestamps(job: {
 
 adminRoutes.get('/pgboss/jobs', async (c) => {
   const boss = await getBoss()
-  const requestedQueue = c.req.query('queue')?.trim()
-  const queueName: SupportedJobQueue = SUPPORTED_JOB_QUEUES.includes(
-    requestedQueue as SupportedJobQueue,
-  )
-    ? (requestedQueue as SupportedJobQueue)
-    : SCRAPE_LISTINGS_QUEUE
+  const queueName = resolveQueueName(c.req.query('queue')?.trim())
 
   const [statsRows, jobs] = await Promise.all([
     boss.getQueueStats(queueName),
-    boss.findJobs<ScrapeListingsPayload>(queueName, {}),
+    boss.findJobs(queueName, {}),
   ])
   const stats = statsRows[0]
 
@@ -89,17 +90,35 @@ adminRoutes.post('/pgboss/scrape', async (c) => {
   return c.json({ ok: true, jobId: id, queued: true, dryRun }, 202)
 })
 
+adminRoutes.post('/pgboss/discover-nearby', async (c) => {
+  const body = await c.req.json().catch(() => ({}))
+  const record =
+    typeof body === 'object' && body !== null && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : {}
+  const seedListingId =
+    typeof record.seedListingId === 'string' ? record.seedListingId.trim() : ''
+  if (!seedListingId) {
+    return c.text('seedListingId is required', 400)
+  }
+
+  const dryRun = record.dryRun === true
+  const radiusKm =
+    typeof record.radiusKm === 'number' ? record.radiusKm : undefined
+  const id = await enqueueDiscoverNearby({
+    seedListingId,
+    radiusKm,
+    dryRun,
+  })
+  return c.json({ ok: true, jobId: id, queued: true, dryRun }, 202)
+})
+
 adminRoutes.post('/pgboss/jobs/:id/cancel', async (c) => {
   const id = c.req.param('id')
-  const requestedQueue = c.req.query('queue')?.trim()
-  const queueName: SupportedJobQueue = SUPPORTED_JOB_QUEUES.includes(
-    requestedQueue as SupportedJobQueue,
-  )
-    ? (requestedQueue as SupportedJobQueue)
-    : SCRAPE_LISTINGS_QUEUE
+  const queueName = resolveQueueName(c.req.query('queue')?.trim())
 
   const boss = await getBoss()
-  const job = await boss.getJobById<ScrapeListingsPayload>(queueName, id)
+  const job = await boss.getJobById(queueName, id)
   if (!job) return c.notFound()
 
   const cancellable = new Set(['created', 'retry', 'active'])
@@ -119,7 +138,7 @@ adminRoutes.post('/pgboss/jobs/:id/cancel', async (c) => {
 
   appendJobLog(id, 'Job cancelled from admin', 'error')
 
-  const updated = await boss.getJobById<ScrapeListingsPayload>(queueName, id)
+  const updated = await boss.getJobById(queueName, id)
   return c.json({
     ok: true,
     job: updated
@@ -136,15 +155,10 @@ adminRoutes.post('/pgboss/jobs/:id/cancel', async (c) => {
 
 adminRoutes.get('/pgboss/jobs/:id', async (c) => {
   const id = c.req.param('id')
-  const requestedQueue = c.req.query('queue')?.trim()
-  const queueName: SupportedJobQueue = SUPPORTED_JOB_QUEUES.includes(
-    requestedQueue as SupportedJobQueue,
-  )
-    ? (requestedQueue as SupportedJobQueue)
-    : SCRAPE_LISTINGS_QUEUE
+  const queueName = resolveQueueName(c.req.query('queue')?.trim())
 
   const boss = await getBoss()
-  const job = await boss.getJobById<ScrapeListingsPayload>(queueName, id)
+  const job = await boss.getJobById(queueName, id)
   if (!job) return c.notFound()
 
   const after = Number(c.req.query('after') ?? 0)
@@ -173,7 +187,7 @@ adminRoutes.get('/scrape/status', async (c) => {
   const boss = await getBoss()
   const [statsRows, jobs, latestSnapshot] = await Promise.all([
     boss.getQueueStats(SCRAPE_LISTINGS_QUEUE),
-    boss.findJobs<ScrapeListingsPayload>(SCRAPE_LISTINGS_QUEUE, {}),
+    boss.findJobs(SCRAPE_LISTINGS_QUEUE, {}),
     prisma.snapshot.findFirst({ orderBy: { observedAt: 'desc' } }),
   ])
   const stats = statsRows[0]

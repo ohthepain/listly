@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef } from "react";
 import { ListingGrid } from "../../components/ListingGrid";
 import { ListingMap } from "../../components/ListingMap";
+import { MapFilters } from "../../components/MapFilters";
 import { PortfolioSidebar } from "../../components/PortfolioSidebar";
 import { ProfileMenu } from "../../components/ProfileMenu";
 import { ScrapeStatusBadge } from "../../components/ScrapeStatusBadge";
@@ -70,8 +71,9 @@ function HomePage() {
 
       <div className="flex min-h-0 flex-[3] border-b border-[var(--line)]">
         <PortfolioSidebar />
-        <div className="min-w-0 flex-1">
+        <div className="relative min-w-0 flex-1">
           <ListingMap onMarkerClick={handleMarkerClick} />
+          <MapFilters />
         </div>
       </div>
 

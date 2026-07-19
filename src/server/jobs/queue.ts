@@ -1,4 +1,8 @@
 import { getBoss } from './boss'
+import {
+  DISCOVER_NEARBY_QUEUE,
+  type DiscoverNearbyPayload,
+} from './discover-nearby'
 import { SCRAPE_LISTINGS_QUEUE, type ScrapeListingsPayload } from './scrape'
 
 export async function enqueueScrapeListings(
@@ -23,6 +27,19 @@ export async function enqueueScrapeListing(airbnbId: string): Promise<string> {
   return enqueueScrapeListings({ airbnbIds: [airbnbId] })
 }
 
+export async function enqueueDiscoverNearby(
+  payload: DiscoverNearbyPayload,
+): Promise<string> {
+  const boss = await getBoss()
+  const id = await boss.send(DISCOVER_NEARBY_QUEUE, payload, {
+    singletonKey: `discover-${payload.seedListingId}-${Date.now()}`,
+    retryLimit: 1,
+    retryDelay: 120,
+  })
+  if (!id) throw new Error('Failed to enqueue discover-nearby job')
+  return id
+}
+
 export async function scheduleDailyScrape(): Promise<void> {
   const boss = await getBoss()
   await boss.schedule(SCRAPE_LISTINGS_QUEUE, '0 6 * * *', {}, {
@@ -30,4 +47,4 @@ export async function scheduleDailyScrape(): Promise<void> {
   })
 }
 
-export type { ScrapeListingsPayload }
+export type { ScrapeListingsPayload, DiscoverNearbyPayload }

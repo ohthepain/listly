@@ -1,4 +1,6 @@
 import type {
+  CompStatus,
+  ListingCompStatuses,
   ListingDetail,
   ListingSummary,
   PortfolioListingItem,
@@ -22,7 +24,9 @@ export async function fetchListingsInBounds(
     east: String(bounds.east),
     west: String(bounds.west),
   })
-  const r = await fetch(`/api/listings/in-bounds?${q}`)
+  const r = await fetch(`/api/listings/in-bounds?${q}`, {
+    credentials: 'include',
+  })
   if (!r.ok) throw new Error(await r.text())
   const data = (await r.json()) as { listings: ListingSummary[] }
   return data.listings
@@ -57,6 +61,20 @@ export async function enqueueListingScrape(listingId: string): Promise<void> {
   if (!r.ok) throw new Error(await r.text())
 }
 
+export async function enqueueDiscoverNearby(
+  listingId: string,
+  radiusKm?: number,
+): Promise<{ jobId: string }> {
+  const r = await fetch(`/api/listing/${listingId}/discover-nearby`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(radiusKm != null ? { radiusKm } : {}),
+  })
+  if (!r.ok) throw new Error(await r.text())
+  return (await r.json()) as { jobId: string }
+}
+
 async function apiFetch(input: string, init?: RequestInit) {
   const r = await fetch(input, {
     ...init,
@@ -76,6 +94,14 @@ export async function fetchPortfolio(): Promise<PortfolioListingItem[]> {
   return data.portfolio
 }
 
+export async function fetchPortfolioCompListings(
+  portfolioListingId: string,
+): Promise<ListingSummary[]> {
+  const r = await apiFetch(`/api/portfolio/${portfolioListingId}/comps`)
+  const data = (await r.json()) as { listings: ListingSummary[] }
+  return data.listings
+}
+
 export async function addPortfolioListing(args: {
   url: string
   nickname?: string
@@ -90,6 +116,30 @@ export async function addPortfolioListing(args: {
 
 export async function removePortfolioListing(id: string): Promise<void> {
   await apiFetch(`/api/portfolio/${id}`, { method: 'DELETE' })
+}
+
+export async function fetchListingCompStatuses(
+  listingId: string,
+): Promise<ListingCompStatuses> {
+  const r = await apiFetch(`/api/listing/${listingId}/comp-status`)
+  const data = (await r.json()) as { statuses: ListingCompStatuses }
+  return data.statuses
+}
+
+export async function setListingCompStatus(args: {
+  listingId: string
+  portfolioListingId: string
+  status: CompStatus
+}): Promise<ListingCompStatuses> {
+  const r = await apiFetch(`/api/listing/${args.listingId}/comp-status`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      portfolioListingId: args.portfolioListingId,
+      status: args.status,
+    }),
+  })
+  const data = (await r.json()) as { statuses: ListingCompStatuses }
+  return data.statuses
 }
 
 export function boundsContainsPoint(

@@ -1,10 +1,15 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { ExternalLink, Plus, Trash2 } from 'lucide-react'
+import { ExternalLink, Plus, Radar, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { AddPortfolioListingModal } from '../../components/AddPortfolioListingModal'
+import { JobOutputModal } from '../../components/JobOutputModal'
 import { ProfileMenu } from '../../components/ProfileMenu'
 import { useSession } from '../../lib/auth-client'
-import { fetchPortfolio, removePortfolioListing } from '../../lib/api'
+import {
+  enqueueDiscoverNearby,
+  fetchPortfolio,
+  removePortfolioListing,
+} from '../../lib/api'
 import { usePortfolioStore } from '../../stores/portfolio'
 
 export const Route = createFileRoute('/_main/portfolio')({
@@ -22,6 +27,10 @@ function PortfolioPage() {
   const setLoading = usePortfolioStore((s) => s.setLoading)
   const setError = usePortfolioStore((s) => s.setError)
   const [modalOpen, setModalOpen] = useState(false)
+  const [discoveringId, setDiscoveringId] = useState<string | null>(null)
+  const [discoverMessage, setDiscoverMessage] = useState<string | null>(null)
+  const [discoverJobId, setDiscoverJobId] = useState<string | null>(null)
+  const [discoverJobModalOpen, setDiscoverJobModalOpen] = useState(false)
 
   const loadPortfolio = useCallback(async () => {
     if (!session?.user) return
@@ -47,6 +56,26 @@ function PortfolioPage() {
       removeItem(id)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to remove listing')
+    }
+  }
+
+  const handleDiscoverNearby = async (listingId: string) => {
+    setDiscoveringId(listingId)
+    setDiscoverMessage(null)
+    setError(null)
+    try {
+      const { jobId } = await enqueueDiscoverNearby(listingId)
+      setDiscoverJobId(jobId)
+      setDiscoverJobModalOpen(true)
+      setDiscoverMessage(
+        'Comp discovery queued — open job output to watch progress and see how many listings were found.',
+      )
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : 'Failed to queue nearby discovery',
+      )
+    } finally {
+      setDiscoveringId(null)
     }
   }
 
@@ -113,6 +142,21 @@ function PortfolioPage() {
               </p>
             )}
 
+            {discoverMessage && (
+              <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-[var(--accent-soft)] px-3 py-2 text-sm text-[var(--ink)]">
+                <p>{discoverMessage}</p>
+                {discoverJobId ? (
+                  <button
+                    type="button"
+                    onClick={() => setDiscoverJobModalOpen(true)}
+                    className="rounded-lg border border-[var(--line)] bg-white px-3 py-1 text-sm font-medium"
+                  >
+                    View job output
+                  </button>
+                ) : null}
+              </div>
+            )}
+
             {loading && items.length === 0 && (
               <p className="text-sm text-[var(--ink-soft)]">Loading portfolio…</p>
             )}
@@ -165,6 +209,17 @@ function PortfolioPage() {
                           <ExternalLink className="h-3.5 w-3.5" />
                         </a>
                       )}
+                      <button
+                        type="button"
+                        disabled={discoveringId === item.listing.id}
+                        onClick={() => void handleDiscoverNearby(item.listing.id)}
+                        className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm disabled:opacity-60"
+                      >
+                        <Radar className="h-3.5 w-3.5" />
+                        {discoveringId === item.listing.id
+                          ? 'Queueing…'
+                          : 'Find nearby comps'}
+                      </button>
                     </div>
                     <button
                       type="button"
@@ -190,6 +245,14 @@ function PortfolioPage() {
           setError(null)
         }}
       />
+
+      {discoverJobId && discoverJobModalOpen ? (
+        <JobOutputModal
+          jobId={discoverJobId}
+          queue="discover_nearby_listings"
+          onClose={() => setDiscoverJobModalOpen(false)}
+        />
+      ) : null}
     </div>
   )
 }

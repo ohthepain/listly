@@ -45,11 +45,26 @@ export async function upsertListingFromMetadata(meta: ListingMetadata) {
   })
 }
 
-export async function ensureScrapeTarget(airbnbId: string, url: string) {
+export async function ensureScrapeTarget(
+  airbnbId: string,
+  url: string,
+  options?: { seedListingId?: string },
+) {
   await prisma.scrapeTarget.upsert({
     where: { airbnbId },
-    create: { airbnbId, url, enabled: true },
-    update: { url, enabled: true },
+    create: {
+      airbnbId,
+      url,
+      enabled: true,
+      seedListingId: options?.seedListingId ?? null,
+    },
+    update: {
+      url,
+      enabled: true,
+      ...(options?.seedListingId
+        ? { seedListingId: options.seedListingId }
+        : {}),
+    },
   })
 }
 

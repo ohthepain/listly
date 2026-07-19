@@ -2,13 +2,18 @@ import { Link, createFileRoute } from '@tanstack/react-router'
 import { useCallback, useEffect, useState } from 'react'
 import { JobOutputModal } from '../../../components/JobOutputModal'
 
-const QUEUE_OPTIONS = ['scrape_listings'] as const
+const QUEUE_OPTIONS = ['scrape_listings', 'discover_nearby_listings'] as const
 type QueueName = (typeof QUEUE_OPTIONS)[number]
 
 type JobRow = {
   id: string
   state: string
-  data: { dryRun?: boolean; airbnbIds?: string[] }
+  data: {
+    dryRun?: boolean
+    airbnbIds?: string[]
+    seedListingId?: string
+    radiusKm?: number
+  }
   retryCount: number
   retryLimit: number
   createdOn: string
@@ -35,6 +40,8 @@ export const Route = createFileRoute('/_main/admin/pgboss')({
 const CANCELLABLE_STATES = new Set(['created', 'retry', 'active'])
 
 function PgBossPage() {
+  const [selectedQueue, setSelectedQueue] =
+    useState<QueueName>('scrape_listings')
   const [data, setData] = useState<JobsPayload | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -46,7 +53,9 @@ function PgBossPage() {
     setErr(null)
     setLoading(true)
     try {
-      const r = await fetch('/api/admin/pgboss/jobs?queue=scrape_listings')
+      const r = await fetch(
+        `/api/admin/pgboss/jobs?queue=${encodeURIComponent(selectedQueue)}`,
+      )
       if (!r.ok) throw new Error(await r.text())
       setData((await r.json()) as JobsPayload)
     } catch (e) {
@@ -55,7 +64,7 @@ function PgBossPage() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [selectedQueue])
 
   const enqueue = useCallback(
     async (dryRun: boolean) => {
@@ -94,7 +103,7 @@ function PgBossPage() {
       setErr(null)
       try {
         const r = await fetch(
-          `/api/admin/pgboss/jobs/${jobId}/cancel?queue=scrape_listings`,
+          `/api/admin/pgboss/jobs/${jobId}/cancel?queue=${encodeURIComponent(selectedQueue)}`,
           { method: 'POST' },
         )
         if (!r.ok) {
@@ -110,7 +119,7 @@ function PgBossPage() {
         setCancellingId(null)
       }
     },
-    [load],
+    [load, selectedQueue],
   )
 
   useEffect(() => {
@@ -134,7 +143,21 @@ function PgBossPage() {
       </p>
       <h1 className="text-2xl font-bold">pg-boss jobs</h1>
 
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-2 text-sm">
+          Queue
+          <select
+            value={selectedQueue}
+            onChange={(e) => setSelectedQueue(e.target.value as QueueName)}
+            className="rounded-lg border px-2 py-1.5"
+          >
+            {QUEUE_OPTIONS.map((queue) => (
+              <option key={queue} value={queue}>
+                {queue}
+              </option>
+            ))}
+          </select>
+        </label>
         <button
           type="button"
           onClick={() => void load()}
@@ -144,7 +167,7 @@ function PgBossPage() {
         </button>
         <button
           type="button"
-          disabled={enqueueing}
+          disabled={enqueueing || selectedQueue !== 'scrape_listings'}
           onClick={() => void enqueue(false)}
           className="rounded-lg bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
         >
@@ -152,7 +175,7 @@ function PgBossPage() {
         </button>
         <button
           type="button"
-          disabled={enqueueing}
+          disabled={enqueueing || selectedQueue !== 'scrape_listings'}
           onClick={() => void enqueue(true)}
           className="rounded-lg border px-3 py-2 text-sm disabled:opacity-60"
         >
@@ -239,6 +262,7 @@ function PgBossPage() {
       {selectedJobId ? (
         <JobOutputModal
           jobId={selectedJobId}
+          queue={selectedQueue}
           onClose={() => setSelectedJobId(null)}
           onCancelled={() => void load()}
         />

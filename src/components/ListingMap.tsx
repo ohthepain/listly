@@ -5,24 +5,24 @@ import { createRoot, type Root } from 'react-dom/client'
 import type { ListingSummary } from '../types/api'
 import {
   enqueueListingScrape,
+  fetchListingCompStatuses,
   fetchListingDetail,
+  setListingCompStatus,
 } from '../lib/api'
 import { useListingsStore } from '../stores/listings'
+import { useFilteredListings } from '../stores/listing-filters'
 import { useMapViewportStore } from '../stores/map-viewport'
+import { usePortfolioStore } from '../stores/portfolio'
 import { appMapStyle } from '../lib/tiles'
+import { formatMarkerPrice } from '../lib/listing-price'
 import { ListingMapPopup } from './ListingMapPopup'
+import type { CompStatus } from '../types/api'
 
 type ListingMapProps = {
   onMarkerClick: (listing: ListingSummary) => void
 }
 
 type RescrapeState = 'idle' | 'loading' | 'queued' | 'error'
-
-function formatMarkerPrice(listing: ListingSummary): string {
-  if (listing.availableTonight === false) return 'N/A'
-  if (listing.priceTonight != null) return `$${listing.priceTonight}`
-  return '—'
-}
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -44,6 +44,15 @@ function summaryFromDetail(
     imageUrl: detail.imageUrl,
     priceTonight: detail.priceTonight,
     availableTonight: detail.availableTonight,
+    nextAvailablePrice: detail.nextAvailablePrice,
+    nextAvailableDate: detail.nextAvailableDate,
+    propertyType: detail.propertyType,
+    roomType: detail.roomType,
+    bedrooms: detail.bedrooms,
+    bathrooms: detail.bathrooms,
+    beds: detail.beds,
+    inPortfolio: detail.inPortfolio,
+    discoveredNearby: detail.discoveredNearby,
   }
 }
 
@@ -57,16 +66,26 @@ export function ListingMap({ onMarkerClick }: ListingMapProps) {
   const popupRootRef = useRef<Root | null>(null)
   const pollAbortRef = useRef<AbortController | null>(null)
 
-  const listings = useListingsStore((s) => s.listings)
+  const listings = useFilteredListings()
+  const allListings = useListingsStore((s) => s.listings)
+  const listingsByIdRef = useRef(new Map<string, ListingSummary>())
+  listingsByIdRef.current = new Map(allListings.map((listing) => [listing.id, listing]))
   const selectedId = useListingsStore((s) => s.selectedId)
+  const setSelectedId = useListingsStore((s) => s.setSelectedId)
   const patchListing = useListingsStore((s) => s.patchListing)
   const setViewport = useMapViewportStore((s) => s.setViewport)
   const flyToTarget = useMapViewportStore((s) => s.flyToTarget)
   const clearFlyToTarget = useMapViewportStore((s) => s.clearFlyToTarget)
   const onBoundsChange = useListingsStore.getState().setLoading
+  const portfolioItems = usePortfolioStore((s) => s.items)
+  const selectedPortfolioId = usePortfolioStore((s) => s.selectedPortfolioId)
+  const loadCompListings = usePortfolioStore((s) => s.loadCompListings)
 
   const [rescrapeState, setRescrapeState] = useState<RescrapeState>('idle')
   const [rescrapeError, setRescrapeError] = useState<string | null>(null)
+  const [compStatuses, setCompStatuses] = useState<Record<string, CompStatus>>({})
+  const [compStatusLoading, setCompStatusLoading] = useState(false)
+  const [compStatusError, setCompStatusError] = useState<string | null>(null)
 
   const syncBounds = useCallback(() => {
     const map = mapRef.current
@@ -135,6 +154,29 @@ export function ListingMap({ onMarkerClick }: ListingMapProps) {
     [patchListing],
   )
 
+  const handleCompStatusChange = useCallback(
+    async (listingId: string, portfolioListingId: string, status: CompStatus) => {
+      setCompStatusLoading(true)
+      setCompStatusError(null)
+      try {
+        const statuses = await setListingCompStatus({
+          listingId,
+          portfolioListingId,
+          status,
+        })
+        setCompStatuses(statuses)
+        if (selectedPortfolioId === portfolioListingId) {
+          await loadCompListings(selectedPortfolioId)
+        }
+      } catch (e) {
+        setCompStatusError(e instanceof Error ? e.message : 'Failed to update comp status')
+      } finally {
+        setCompStatusLoading(false)
+      }
+    },
+    [loadCompListings, selectedPortfolioId],
+  )
+
   useEffect(() => {
     const container = containerRef.current
     if (!container || mapRef.current) return
@@ -194,18 +236,27 @@ export function ListingMap({ onMarkerClick }: ListingMapProps) {
       if (listing.latitude == null || listing.longitude == null) continue
       const priceLabel = formatMarkerPrice(listing)
       const isSelected = listing.id === selectedId
-      const isUnavailable = listing.availableTonight === false
+      const isAvailableTonight = listing.availableTonight === true
+      const isNextAvailable =
+        !isAvailableTonight && listing.nextAvailablePrice != null
+      const isPortfolio = listing.inPortfolio
+      const isNearbyComp = listing.discoveredNearby && !listing.inPortfolio
 
       let marker = existing.get(listing.id)
       if (!marker) {
+        const anchor = document.createElement('div')
+        anchor.className = 'price-marker-anchor'
         const el = document.createElement('button')
         el.type = 'button'
         el.className = 'price-marker'
+        const listingId = listing.id
         el.addEventListener('click', (e) => {
           e.stopPropagation()
-          onMarkerClick(listing)
+          const current = listingsByIdRef.current.get(listingId)
+          if (current) onMarkerClick(current)
         })
-        marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+        anchor.appendChild(el)
+        marker = new maplibregl.Marker({ element: anchor, anchor: 'center' })
           .setLngLat([listing.longitude, listing.latitude])
           .addTo(map)
         existing.set(listing.id, marker)
@@ -213,18 +264,64 @@ export function ListingMap({ onMarkerClick }: ListingMapProps) {
         marker.setLngLat([listing.longitude, listing.latitude])
       }
 
-      const el = marker.getElement()
+      const anchor = marker.getElement()
+      const el = anchor.querySelector('button.price-marker')
+      if (!(el instanceof HTMLButtonElement)) continue
+      el.className = 'price-marker'
       el.textContent = priceLabel
       el.classList.toggle('selected', isSelected)
-      el.classList.toggle('unavailable', isUnavailable)
+      el.classList.toggle('available-tonight', isAvailableTonight)
+      el.classList.toggle('next-available', isNextAvailable)
+      el.classList.toggle('portfolio', isPortfolio && !isAvailableTonight)
+      el.classList.toggle('portfolio-tonight', isPortfolio && isAvailableTonight)
+      el.classList.toggle('nearby-comp', isNearbyComp && !isAvailableTonight)
+      el.classList.toggle('nearby-comp-tonight', isNearbyComp && isAvailableTonight)
+      el.setAttribute(
+        'aria-label',
+        `${listing.title}${isAvailableTonight ? ', available tonight' : isNextAvailable ? ', next available night' : ''}${isPortfolio ? ' (portfolio)' : isNearbyComp ? ' (nearby comp)' : ''}`,
+      )
     }
   }, [listings, selectedId, onMarkerClick])
+
+  useEffect(() => {
+    if (!selectedId) return
+    if (!listings.some((listing) => listing.id === selectedId)) {
+      setSelectedId(null)
+    }
+  }, [listings, selectedId, setSelectedId])
 
   useEffect(() => {
     setRescrapeState('idle')
     setRescrapeError(null)
     pollAbortRef.current?.abort()
   }, [selectedId])
+
+  useEffect(() => {
+    if (!selectedId || portfolioItems.length === 0) {
+      setCompStatuses({})
+      setCompStatusError(null)
+      return
+    }
+
+    let cancelled = false
+    setCompStatusLoading(true)
+    setCompStatusError(null)
+
+    void fetchListingCompStatuses(selectedId)
+      .then((statuses) => {
+        if (!cancelled) setCompStatuses(statuses)
+      })
+      .catch(() => {
+        if (!cancelled) setCompStatuses({})
+      })
+      .finally(() => {
+        if (!cancelled) setCompStatusLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [selectedId, portfolioItems.length])
 
   useEffect(() => {
     const map = mapRef.current
@@ -252,6 +349,13 @@ export function ListingMap({ onMarkerClick }: ListingMapProps) {
     popupRootRef.current.render(
       <ListingMapPopup
         listing={listing}
+        portfolioItems={portfolioItems}
+        compStatuses={compStatuses}
+        compStatusLoading={compStatusLoading}
+        compStatusError={compStatusError}
+        onCompStatusChange={(portfolioListingId, status) => {
+          void handleCompStatusChange(listing.id, portfolioListingId, status)
+        }}
         rescrapeState={rescrapeState}
         rescrapeError={rescrapeError}
         onRescrape={() => {
@@ -264,7 +368,7 @@ export function ListingMap({ onMarkerClick }: ListingMapProps) {
       .setLngLat([listing.longitude, listing.latitude])
       .setDOMContent(container)
       .addTo(map)
-  }, [selectedId, listings, rescrapeState, rescrapeError, handleRescrape])
+  }, [selectedId, listings, portfolioItems, compStatuses, compStatusLoading, compStatusError, rescrapeState, rescrapeError, handleRescrape, handleCompStatusChange])
 
   useEffect(() => {
     const map = mapRef.current
