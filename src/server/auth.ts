@@ -43,17 +43,26 @@ export function getTrustedOrigins(): string[] {
   ]
 }
 
+const googleClientId = process.env.GOOGLE_CLIENT_ID?.trim() ?? ''
+const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim() ?? ''
+const googleAuthEnabled =
+  googleClientId.length > 0 && googleClientSecret.length > 0
+
 export const auth = betterAuth({
   secret,
   baseURL,
   trustedOrigins: getTrustedOrigins(),
   database: prismaAdapter(prisma, { provider: 'postgresql' }),
-  socialProviders: {
-    google: {
-      clientId: process.env.GOOGLE_CLIENT_ID as string,
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET as string,
-    },
-  },
+  ...(googleAuthEnabled
+    ? {
+        socialProviders: {
+          google: {
+            clientId: googleClientId,
+            clientSecret: googleClientSecret,
+          },
+        },
+      }
+    : {}),
   emailVerification: {
     sendOnSignUp: true,
     sendVerificationEmail: async ({ user, url }) => {

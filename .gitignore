@@ -4,4 +4,10 @@ dist
 generated
 *.log
 .DS_Store
+
+terraform/backend.hcl
+terraform/network/backend.hcl
+terraform/**/.terraform/
+terraform/bootstrap/terraform.tfstate
+terraform/bootstrap/terraform.tfstate.backup
 .vite

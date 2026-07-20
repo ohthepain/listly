@@ -71,13 +71,13 @@ function HomePage() {
 
       <div className="flex min-h-0 flex-[3] border-b border-[var(--line)]">
         <PortfolioSidebar />
-        <div className="relative min-w-0 flex-1">
+        <div className="app-map-panel relative min-w-0 flex-1">
           <ListingMap onMarkerClick={handleMarkerClick} />
           <MapFilters />
         </div>
       </div>
 
-      <div className="min-h-0 flex-[2]">
+      <div className="app-list-panel min-h-0 flex-[2]">
         <ListingGrid rowRefs={rowRefs} />
       </div>
     </div>

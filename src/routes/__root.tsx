@@ -1,5 +1,4 @@
 import { Link, createRootRoute } from "@tanstack/react-router";
-import appCss from "../styles.css?url";
 
 export const Route = createRootRoute({
   notFoundComponent: () => (
@@ -17,7 +16,6 @@ export const Route = createRootRoute({
       { title: "Listly.live" },
     ],
     links: [
-      { rel: "stylesheet", href: appCss },
       { rel: "icon", href: "/icons/favicon_io/favicon.ico" },
       {
         rel: "icon",

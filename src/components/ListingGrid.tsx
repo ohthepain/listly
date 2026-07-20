@@ -1,22 +1,39 @@
-import { useEffect, useState, type MutableRefObject } from "react";
+import { useEffect, useMemo, useState, type MutableRefObject } from "react";
 import type { ListingSummary, Timeline } from "../types/api";
-import { fetchListingTimeline, haversineKm } from "../lib/api";
-import { useMapViewportStore } from "../stores/map-viewport";
+import { fetchListingTimeline } from "../lib/api";
+import {
+  buildCalendarHeaderDays,
+  buildCalendarSegments,
+  buildCalendarNights,
+  calendarRangeStart,
+  calendarTrackWidthPx,
+  CALENDAR_DAY_COUNT,
+} from "../lib/calendar-view";
 import { useListingsStore } from "../stores/listings";
 import { countActiveFilters } from "../lib/listing-filters";
 import { useFilteredListings } from "../stores/listing-filters";
 import { useListingFiltersStore } from "../stores/listing-filters";
 import { usePortfolioStore } from "../stores/portfolio";
-import { BlockDetailPanel, DateBlockCell } from "./DateBlockCell";
+import {
+  BlockDetailPanel,
+  CalendarBlockSegment,
+  CalendarGapSegment,
+} from "./DateBlockCell";
 import { currentBlocksFromTimeline } from "../lib/timeline";
 
-type ListingRowProps = {
+const CALENDAR_START = calendarRangeStart()
+const CALENDAR_HEADER_DAYS = buildCalendarHeaderDays(
+  CALENDAR_START,
+  CALENDAR_DAY_COUNT,
+)
+const CALENDAR_TRACK_WIDTH = calendarTrackWidthPx(CALENDAR_DAY_COUNT)
+
+type ListingCalendarRowProps = {
   listing: ListingSummary;
   rowRef?: (el: HTMLDivElement | null) => void;
 };
 
-export function ListingRow({ listing, rowRef }: ListingRowProps) {
-  const center = useMapViewportStore((s) => s.center);
+function ListingCalendarRow({ listing, rowRef }: ListingCalendarRowProps) {
   const selectedId = useListingsStore((s) => s.selectedId);
   const setSelectedId = useListingsStore((s) => s.setSelectedId);
   const [timeline, setTimeline] = useState<Timeline | null>(null);
@@ -26,7 +43,7 @@ export function ListingRow({ listing, rowRef }: ListingRowProps) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    const startDate = new Date().toISOString().slice(0, 10);
+    const startDate = CALENDAR_START.toISOString().slice(0, 10);
     fetchListingTimeline(listing.id, startDate)
       .then((t) => {
         if (!cancelled) setTimeline(t);
@@ -43,67 +60,69 @@ export function ListingRow({ listing, rowRef }: ListingRowProps) {
   }, [listing.id]);
 
   const blocks = timeline ? currentBlocksFromTimeline(timeline) : [];
-  const selectedBlock = blocks.find((b) => b.id === selectedBlockId) ?? null;
+  const segments = useMemo(() => {
+    const nights = buildCalendarNights(blocks, CALENDAR_START, CALENDAR_DAY_COUNT);
+    return buildCalendarSegments(nights);
+  }, [blocks]);
 
-  const distanceKm =
-    listing.latitude != null && listing.longitude != null
-      ? haversineKm(center[1], center[0], listing.latitude, listing.longitude)
-      : null;
+  const selectedBlock =
+    blocks.find((block) => block.id === selectedBlockId) ?? null;
 
   return (
     <>
       <div
         ref={rowRef}
-        className={`grid grid-cols-[220px_1fr] gap-3 border-b border-[var(--line)] px-4 py-3 ${selectedId === listing.id ? "bg-[var(--accent-soft)]" : "bg-white"}`}
+        className={`listing-calendar-row ${selectedId === listing.id ? "selected" : ""}`}
       >
-        <button type="button" className="flex items-center gap-3 text-left" onClick={() => setSelectedId(listing.id)}>
+        <button
+          type="button"
+          className="listing-calendar-label"
+          onClick={() => setSelectedId(listing.id)}
+        >
           <img
             src={listing.imageUrl ?? "https://picsum.photos/seed/fallback/80/80"}
             alt=""
-            className="h-16 w-16 rounded-lg object-cover"
+            className="listing-calendar-thumb"
           />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <div className="truncate font-semibold">{listing.title}</div>
-              {listing.inPortfolio ? (
-                <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
-                  Portfolio
-                </span>
-              ) : listing.discoveredNearby ? (
-                <span className="shrink-0 rounded-full border border-dashed border-[var(--accent)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--accent)]">
-                  Nearby
-                </span>
-              ) : null}
-            </div>
-            <div className="text-sm text-[var(--ink-soft)]">
+          <div className="listing-calendar-label-text">
+            <div className="listing-calendar-title">{listing.title}</div>
+            <div className="listing-calendar-meta">
               {listing.rating != null ? `★ ${listing.rating.toFixed(1)}` : "—"}
               {listing.reviewCount != null ? ` (${listing.reviewCount})` : ""}
             </div>
-            {distanceKm != null && (
-              <div className="text-xs text-[var(--ink-soft)]">
-                {distanceKm < 1 ? `${Math.round(distanceKm * 1000)} m away` : `${distanceKm.toFixed(1)} km away`}
-              </div>
-            )}
           </div>
         </button>
 
-        <div className="scroll-row flex gap-2 overflow-x-auto pb-1">
-          {loading && <div className="flex items-center text-sm text-[var(--ink-soft)]">Loading calendar…</div>}
-          {!loading &&
-            blocks.map((block) => (
-              <DateBlockCell
-                key={block.id}
-                block={block}
-                selected={selectedBlockId === block.id}
-                onSelect={() => setSelectedBlockId(block.id)}
-              />
-            ))}
+        <div
+          className="listing-calendar-track"
+          style={{ width: CALENDAR_TRACK_WIDTH }}
+        >
+          {loading ? (
+            <div className="listing-calendar-loading">Loading…</div>
+          ) : (
+            segments.map((segment) =>
+              segment.kind === "block" ? (
+                <CalendarBlockSegment
+                  key={segment.key}
+                  segment={segment}
+                  selected={selectedBlockId === segment.block.id}
+                  onSelect={() => setSelectedBlockId(segment.block.id)}
+                />
+              ) : (
+                <CalendarGapSegment key={segment.key} segment={segment} />
+              ),
+            )
+          )}
         </div>
       </div>
 
-      {selectedBlock && timeline && (
-        <BlockDetailPanel block={selectedBlock} events={timeline.events} onClose={() => setSelectedBlockId(null)} />
-      )}
+      {selectedBlock && timeline ? (
+        <BlockDetailPanel
+          block={selectedBlock}
+          events={timeline.events}
+          onClose={() => setSelectedBlockId(null)}
+        />
+      ) : null}
     </>
   );
 }
@@ -147,7 +166,7 @@ export function ListingGrid({ rowRefs }: ListingGridProps) {
   })();
 
   return (
-    <div className="flex h-full flex-col bg-white">
+    <div className="listing-calendar flex h-full flex-col bg-white">
       <div className="flex items-center justify-between border-b border-[var(--line)] px-4 py-2">
         <h2 className="text-sm font-semibold">
           {portfolioFocusLabel
@@ -159,21 +178,52 @@ export function ListingGrid({ rowRefs }: ListingGridProps) {
         </h2>
         {loading && <span className="text-xs text-[var(--ink-soft)]">Updating…</span>}
       </div>
-      {error && <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</div>}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {error ? (
+        <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">
+          {error}
+        </div>
+      ) : null}
+
+      <div className="listing-calendar-scroll min-h-0 flex-1 overflow-auto">
         {listings.length === 0 && !loading ? (
           <div className="p-6 text-sm text-[var(--ink-soft)]">{emptyMessage}</div>
         ) : (
-          listings.map((listing) => (
-            <ListingRow
-              key={listing.id}
-              listing={listing}
-              rowRef={(el) => {
-                if (el) rowRefs.current.set(listing.id, el);
-                else rowRefs.current.delete(listing.id);
-              }}
-            />
-          ))
+          <div className="listing-calendar-sheet">
+            <div className="listing-calendar-header-row">
+              <div className="listing-calendar-corner" aria-hidden="true" />
+              <div
+                className="listing-calendar-header-track"
+                style={{ width: CALENDAR_TRACK_WIDTH }}
+              >
+                {CALENDAR_HEADER_DAYS.map((day) => (
+                  <div
+                    key={day.date}
+                    className={`listing-calendar-header-day ${day.isToday ? "today" : ""}`}
+                  >
+                    {day.monthLabel ? (
+                      <span className="listing-calendar-header-month">{day.monthLabel}</span>
+                    ) : (
+                      <span className="listing-calendar-header-month placeholder" aria-hidden="true">
+                        ·
+                      </span>
+                    )}
+                    <span className="listing-calendar-header-date">{day.dayLabel}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {listings.map((listing) => (
+              <ListingCalendarRow
+                key={listing.id}
+                listing={listing}
+                rowRef={(el) => {
+                  if (el) rowRefs.current.set(listing.id, el);
+                  else rowRefs.current.delete(listing.id);
+                }}
+              />
+            ))}
+          </div>
         )}
       </div>
     </div>

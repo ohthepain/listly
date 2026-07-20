@@ -3,6 +3,7 @@
 # Single container: web server + pg-boss worker + Playwright Chromium at /ms-playwright.
 FROM node:22-bookworm-slim AS builder
 ARG GIT_HASH=unknown
+ARG VITE_MAPTILER_API_KEY=
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
@@ -15,6 +16,7 @@ COPY prisma ./prisma
 COPY prisma.config.ts tsconfig.json vite.config.ts biome.json ./
 COPY server-production.mjs ./
 COPY scripts/docker-entrypoint.sh ./scripts/docker-entrypoint.sh
+COPY public ./public
 COPY src ./src
 
 ENV DATABASE_URL=postgresql://build:build@127.0.0.1:5432/build
@@ -24,6 +26,7 @@ RUN pnpm install --frozen-lockfile
 RUN pnpm exec playwright install --with-deps chromium
 RUN pnpm db:generate
 ENV GIT_HASH=$GIT_HASH
+ENV VITE_MAPTILER_API_KEY=$VITE_MAPTILER_API_KEY
 RUN pnpm run build
 
 FROM node:22-bookworm-slim AS runner

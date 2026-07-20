@@ -1,4 +1,4 @@
-import { Check, RotateCw, X } from "lucide-react";
+import { Check, ExternalLink, RotateCw, X } from "lucide-react";
 import type { CompStatus, ListingSummary, PortfolioListingItem } from "../types/api";
 import { formatListingPopupPrice, formatListingRoomStats } from "../lib/listing-price";
 
@@ -33,6 +33,9 @@ export function ListingMapPopup({
 }: ListingMapPopupProps) {
   const { price, nightLabel, availableDate } = formatListingPopupPrice(listing);
   const roomStats = formatListingRoomStats(listing);
+  const airbnbUrl = listing.airbnbId
+    ? `https://www.airbnb.com/rooms/${listing.airbnbId}`
+    : null;
   const rescrapeLabel =
     rescrapeState === "loading" ? "Queuing…" : rescrapeState === "queued" ? "Scrape queued" : "Refresh";
   const actionablePortfolioItems = portfolioItems.filter((item) => item.listing.id !== listing.id);
@@ -71,6 +74,19 @@ export function ListingMapPopup({
 
           {showActions ? (
             <div className="listing-popup-actions">
+              {airbnbUrl ? (
+                <a
+                  href={airbnbUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="listing-popup-action listing-popup-airbnb"
+                  title="View on Airbnb"
+                  aria-label="View on Airbnb"
+                >
+                  <ExternalLink className="listing-popup-airbnb-icon" aria-hidden="true" />
+                </a>
+              ) : null}
+
               {listing.airbnbId ? (
                 <button
                   type="button"

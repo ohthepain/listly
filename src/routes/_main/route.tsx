@@ -4,6 +4,7 @@ import {
   Scripts,
   createFileRoute,
 } from '@tanstack/react-router'
+import '../../styles.css'
 
 export const Route = createFileRoute('/_main')({
   component: MainLayout,

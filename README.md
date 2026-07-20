@@ -64,3 +64,13 @@ background, then binds the web server on `PORT` (default `3000`).
 Recommended Fargate sizing to start: **0.5 vCPU / 2 GB** (Chromium is memory-heavy).
 
 Set `AIRBNB_COOKIE` in production if Airbnb blocks headless scraping.
+
+## Deployment (AWS)
+
+Infrastructure and CI/CD follow the same Terraform + GitHub Actions pattern as [logmaster](../logmaster):
+
+- **`dev` branch** → staging (`https://staging.listly.live`)
+- **`main` branch** → production (`https://listly.live`)
+- **Staging down/up** workflows park staging overnight (ECS scale to 0 + stop RDS)
+
+See [`terraform/README.md`](terraform/README.md) for bootstrap, ACM certificates, DNS, and GitHub environment secrets.

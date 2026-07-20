@@ -1,0 +1,6 @@
+# Copy to backend.hcl and set bucket / dynamodb_table from bootstrap outputs.
+bucket         = "listly-tf-state-123456789012"
+key            = "network/terraform.tfstate"
+region         = "eu-central-1"
+dynamodb_table = "listly-terraform-locks"
+encrypt        = true

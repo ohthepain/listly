@@ -1,33 +1,65 @@
-import { useMemo } from 'react'
+import { useMemo, type CSSProperties } from 'react'
 import type { DateBlock, TimelineEvent } from '../types/api'
+import type { CalendarSegment } from '../lib/calendar-view'
 
-type DateBlockCellProps = {
-  block: DateBlock
+type CalendarBlockSegmentProps = {
+  segment: Extract<CalendarSegment, { kind: 'block' }>
   selected: boolean
   onSelect: () => void
 }
 
-function formatBlockDates(block: DateBlock): string {
-  if (block.startDate === block.endDate) return block.startDate.slice(5)
-  return `${block.startDate.slice(5)} – ${block.endDate.slice(5)}`
+function formatPrice(price: number | null): string {
+  if (price == null) return '—'
+  return `$${price}`
 }
 
-export function DateBlockCell({ block, selected, onSelect }: DateBlockCellProps) {
-  const unavailable = !block.available
+export function CalendarBlockSegment({
+  segment,
+  selected,
+  onSelect,
+}: CalendarBlockSegmentProps) {
+  const unavailable = !segment.block.available
+  const showPerNight = segment.nights === 1 && !unavailable && segment.block.price != null
+
   return (
     <button
       type="button"
       onClick={onSelect}
-      className={`date-block text-left ${unavailable ? 'unavailable' : ''} ${selected ? 'selected' : ''}`}
+      style={
+        {
+          '--segment-nights': segment.nights,
+        } as CSSProperties
+      }
+      className={`calendar-block-segment ${unavailable ? 'unavailable' : 'available'} ${selected ? 'selected' : ''}`}
+      aria-label={`${segment.block.startDate} to ${segment.block.endDate}`}
     >
-      <div className="text-[11px] text-[var(--ink-soft)]">{formatBlockDates(block)}</div>
-      <div className="mt-1 text-sm font-semibold">
-        {unavailable ? 'Not available' : block.price != null ? `$${block.price}` : '—'}
-      </div>
-      {!unavailable && block.price != null && (
-        <div className="text-[11px] text-[var(--ink-soft)]">per night</div>
-      )}
+      <span className="calendar-block-segment-price">
+        {unavailable ? '—' : formatPrice(segment.block.price)}
+      </span>
+      {showPerNight ? (
+        <span className="calendar-block-segment-meta">night</span>
+      ) : segment.nights > 1 && !unavailable ? (
+        <span className="calendar-block-segment-meta">{segment.nights} nights</span>
+      ) : null}
     </button>
+  )
+}
+
+export function CalendarGapSegment({
+  segment,
+}: {
+  segment: Extract<CalendarSegment, { kind: 'gap' }>
+}) {
+  return (
+    <div
+      style={
+        {
+          '--segment-nights': segment.nights,
+        } as CSSProperties
+      }
+      className="calendar-gap-segment"
+      aria-hidden="true"
+    />
   )
 }
 
@@ -103,5 +135,34 @@ export function BlockDetailPanel({ block, events, onClose }: BlockDetailPanelPro
         )}
       </div>
     </div>
+  )
+}
+
+// Keep DateBlockCell export for any legacy usage — delegate to segment styling.
+type DateBlockCellProps = {
+  block: DateBlock
+  selected: boolean
+  onSelect: () => void
+}
+
+export function DateBlockCell({ block, selected, onSelect }: DateBlockCellProps) {
+  const nights =
+    Math.round(
+      (Date.parse(`${block.endDate}T00:00:00.000Z`) -
+        Date.parse(`${block.startDate}T00:00:00.000Z`)) /
+        86_400_000,
+    ) + 1
+
+  return (
+    <CalendarBlockSegment
+      segment={{
+        kind: 'block',
+        block,
+        nights: Math.max(1, nights),
+        key: block.id,
+      }}
+      selected={selected}
+      onSelect={onSelect}
+    />
   )
 }
