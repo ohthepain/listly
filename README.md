@@ -54,8 +54,8 @@ The image runs the web server and pg-boss worker together. Chromium is baked in 
 `/ms-playwright` via `PLAYWRIGHT_BROWSERS_PATH` during the Docker build (not at runtime).
 
 ```bash
-docker build --platform linux/arm64 -t airbnb-scraper .
-docker run --platform linux/arm64 -p 3000:3000 --env-file .env airbnb-scraper
+docker build --platform linux/arm64 -t listly .
+docker run --platform linux/arm64 -p 3000:3000 --env-file .env listly
 ```
 
 On startup the entrypoint runs `prisma migrate deploy`, starts the worker in the

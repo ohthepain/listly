@@ -10,16 +10,19 @@ import {
   extractImageUrl,
   findListingTitles,
   findLocalizedLocations,
-  findPublicAddresses,
+  findNeighborhoodLabels,
+  findPublicAddressValues,
   firstNumber,
   firstString,
   flattenNiobePayloads,
   humanizeSnakeCase,
+  isPlausibleNeighborhood,
   normalizeCountry,
   parseAddress,
   parseAirbnbDocumentTitle,
   parseAirbnbSharingTitle,
   sharingConfigTitle,
+  extractLocalizedString,
 } from './extract'
 
 export class ListingScrapeError extends Error {
@@ -44,7 +47,10 @@ function extractListingFromPayloads(
   const documentParsed = parseAirbnbDocumentTitle(pageMeta.title ?? '')
   const listingTitles = findListingTitles(roots)
   const localizedLocations = findLocalizedLocations(roots)
-  const publicAddresses = findPublicAddresses(roots)
+  const neighborhoodLabels = findNeighborhoodLabels(roots)
+  const parsedAddresses = findPublicAddressValues(roots).map((address) =>
+    parseAddress(address),
+  )
 
   const title =
     firstString([
@@ -77,17 +83,17 @@ function extractListingFromPayloads(
     ),
   )
 
-  const parsedPublicAddress = publicAddresses
-    .map((address) => parseAddress(address))
-    .find((address) => address.city || address.country)
+  const parsedPublicAddress = parsedAddresses.find(
+    (address) => address.neighborhood || address.city || address.country,
+  )
 
   const city =
     firstString([
       typeof stayListing?.city === 'string' ? stayListing.city : null,
-      sharingParsed.city,
       documentParsed.city,
-      ...localizedLocations,
+      ...localizedLocations.map((location) => parseAddress(location).city),
       parsedPublicAddress?.city,
+      sharingParsed.city,
     ]) ?? ''
 
   const country =
@@ -99,12 +105,30 @@ function extractListingFromPayloads(
       ]),
     ) ?? ''
 
+  const sharingNeighborhood =
+    sharingParsed.city &&
+    city &&
+    sharingParsed.city.toLowerCase() !== city.toLowerCase() &&
+    isPlausibleNeighborhood(sharingParsed.city)
+      ? sharingParsed.city
+      : null
+
+  const stayListingNeighborhood = firstString([
+    typeof stayListing?.neighborhood === 'string'
+      ? stayListing.neighborhood
+      : null,
+    extractLocalizedString(stayListing?.neighborhood),
+  ])
+
   const neighborhood =
     firstString([
+      ...neighborhoodLabels,
       parsedPublicAddress?.neighborhood,
-      typeof stayListing?.state === 'string' ? stayListing.state : null,
-      documentParsed.region,
-    ]) ?? ''
+      ...parsedAddresses.map((address) => address.neighborhood),
+      ...localizedLocations.map((location) => parseAddress(location).neighborhood),
+      stayListingNeighborhood,
+      sharingNeighborhood,
+    ].filter((value): value is string => isPlausibleNeighborhood(value))) ?? ''
 
   const imageUrl =
     extractImageUrl(

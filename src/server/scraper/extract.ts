@@ -13,6 +13,60 @@ const GUEST_PICKER_LABELS = new Set([
   'Photography',
 ])
 
+const US_STATE_CODES = new Set([
+  'AL',
+  'AK',
+  'AZ',
+  'AR',
+  'CA',
+  'CO',
+  'CT',
+  'DE',
+  'FL',
+  'GA',
+  'HI',
+  'ID',
+  'IL',
+  'IN',
+  'IA',
+  'KS',
+  'KY',
+  'LA',
+  'ME',
+  'MD',
+  'MA',
+  'MI',
+  'MN',
+  'MS',
+  'MO',
+  'MT',
+  'NE',
+  'NV',
+  'NH',
+  'NJ',
+  'NM',
+  'NY',
+  'NC',
+  'ND',
+  'OH',
+  'OK',
+  'OR',
+  'PA',
+  'RI',
+  'SC',
+  'SD',
+  'TN',
+  'TX',
+  'UT',
+  'VT',
+  'VA',
+  'WA',
+  'WV',
+  'WI',
+  'WY',
+  'DC',
+])
+
 const COUNTRY_NAMES: Record<string, string> = {
   US: 'United States',
   CA: 'Canada',
@@ -44,6 +98,104 @@ export function normalizeCountry(value: string | null | undefined): string | nul
   if (!isPlausibleLocationLabel(trimmed)) return null
   const code = trimmed.toUpperCase()
   return COUNTRY_NAMES[code] ?? trimmed
+}
+
+export function isUsStateAbbreviation(value: string): boolean {
+  return US_STATE_CODES.has(value.trim().toUpperCase())
+}
+
+/** Rejects US state codes and other non-neighborhood location fragments. */
+export function isPlausibleNeighborhood(value: string | null | undefined): boolean {
+  if (!value?.trim()) return false
+  if (!isPlausibleLocationLabel(value)) return false
+  if (isUsStateAbbreviation(value)) return false
+  return true
+}
+
+function neighborhoodFromUnknown(value: unknown): string | null {
+  if (typeof value === 'string' && isPlausibleNeighborhood(value)) return value.trim()
+  if (isObject(value)) {
+    const name =
+      typeof value.name === 'string'
+        ? value.name
+        : extractLocalizedString(value) ?? firstString([value.localizedString])
+    if (name && isPlausibleNeighborhood(name)) return name.trim()
+  }
+  return null
+}
+
+function parseCommaSeparatedPublicAddress(value: string): {
+  city: string | null
+  neighborhood: string | null
+  country: string | null
+} {
+  const parts = value.split(',').map((p) => p.trim()).filter(Boolean)
+  if (parts.length === 0) {
+    return { city: null, neighborhood: null, country: null }
+  }
+
+  const last = parts.at(-1) ?? ''
+  const country = normalizeCountry(last)
+  const lastIsCountry =
+    country != null &&
+    (country !== last ||
+      Object.values(COUNTRY_NAMES).some(
+        (name) => name.toLowerCase() === last.toLowerCase(),
+      ) ||
+      last.toUpperCase() in COUNTRY_NAMES)
+
+  if (parts.length >= 4) {
+    const neighborhood = parts[0]
+    const city = parts[1] ?? null
+    return {
+      neighborhood: isPlausibleNeighborhood(neighborhood) ? neighborhood : null,
+      city: city && isPlausibleLocationLabel(city) ? city : null,
+      country: country ?? normalizeCountry(parts.at(-1) ?? null),
+    }
+  }
+
+  if (parts.length === 3) {
+    const [first, middle, third] = parts
+    const countryFromThird = normalizeCountry(third) ?? country
+    if (isUsStateAbbreviation(middle)) {
+      return {
+        neighborhood: null,
+        city: isPlausibleLocationLabel(first) ? first : null,
+        country: countryFromThird,
+      }
+    }
+    return {
+      neighborhood: isPlausibleNeighborhood(first) ? first : null,
+      city: isPlausibleLocationLabel(middle) ? middle : null,
+      country: countryFromThird,
+    }
+  }
+
+  if (parts.length === 2) {
+    const [first, second] = parts
+    if (lastIsCountry) {
+      return {
+        neighborhood: null,
+        city: isPlausibleLocationLabel(first) ? first : null,
+        country,
+      }
+    }
+    return {
+      neighborhood: isPlausibleNeighborhood(first) ? first : null,
+      city: isPlausibleLocationLabel(second) ? second : null,
+      country: null,
+    }
+  }
+
+  const only = parts[0]
+  if (lastIsCountry) {
+    return { city: null, neighborhood: null, country }
+  }
+  return {
+    city: isPlausibleLocationLabel(only) ? only : null,
+    neighborhood: null,
+    country: null,
+  }
 }
 
 export function humanizeSnakeCase(value: string): string {
@@ -179,17 +331,41 @@ export function findLocalizedLocations(roots: unknown[]): string[] {
 }
 
 export function findPublicAddresses(roots: unknown[]): string[] {
-  return roots
-    .flatMap((root) =>
-      deepCollect(
-        root,
-        (key, value) => key === 'publicAddress' && typeof value === 'string',
-      ),
-    )
-    .filter(
-      (value): value is string =>
-        typeof value === 'string' && isPlausibleLocationLabel(value),
-    )
+  return findPublicAddressValues(roots).filter(
+    (value): value is string => typeof value === 'string',
+  )
+}
+
+export function findPublicAddressValues(roots: unknown[]): unknown[] {
+  return roots.flatMap((root) =>
+    deepCollect(root, (key, value) => {
+      if (key !== 'publicAddress') return false
+      if (typeof value === 'string') {
+        return isPlausibleLocationLabel(value)
+      }
+      return isObject(value)
+    }),
+  )
+}
+
+export function findNeighborhoodLabels(roots: unknown[]): string[] {
+  const labels: string[] = []
+  for (const root of roots) {
+    for (const value of deepCollect(root, (key, value) => {
+      if (
+        key !== 'neighborhood' &&
+        key !== 'neighborhoodName' &&
+        key !== 'primaryNeighborhood'
+      ) {
+        return false
+      }
+      return neighborhoodFromUnknown(value) != null
+    })) {
+      const label = neighborhoodFromUnknown(value)
+      if (label) labels.push(label)
+    }
+  }
+  return labels
 }
 
 export function sharingConfigTitle(config: Record<string, unknown>): string | null {
@@ -309,18 +485,8 @@ export function parseAddress(value: unknown): {
   formatted: string | null
 } {
   if (typeof value === 'string') {
-    const parts = value.split(',').map((p) => p.trim()).filter(Boolean)
-    const countryCandidate = parts.at(-1) ?? null
-    const country =
-      countryCandidate && isPlausibleLocationLabel(countryCandidate)
-        ? normalizeCountry(countryCandidate)
-        : null
-    return {
-      neighborhood: parts[0] ?? null,
-      city: parts.length >= 3 ? (parts[1] ?? null) : null,
-      country,
-      formatted: value,
-    }
+    const parsed = parseCommaSeparatedPublicAddress(value)
+    return { ...parsed, formatted: value }
   }
   if (!isObject(value)) {
     return { city: null, neighborhood: null, country: null, formatted: null }
@@ -332,12 +498,17 @@ export function parseAddress(value: unknown): {
       isObject(value.city) ? value.city.name : null,
     ]) ?? null
   const neighborhood =
-    firstString([
-      value.neighborhood,
-      value.district,
-      value.subtitle,
-      isObject(value.neighborhood) ? value.neighborhood.name : null,
-    ]) ?? null
+    firstString(
+      [
+        neighborhoodFromUnknown(value.neighborhood),
+        neighborhoodFromUnknown(value.district),
+        typeof value.subtitle === 'string' &&
+        !value.subtitle.includes(',') &&
+        isPlausibleNeighborhood(value.subtitle)
+          ? value.subtitle.trim()
+          : null,
+      ].filter((part): part is string => part != null),
+    ) ?? null
   const country = normalizeCountry(
     firstString([
       isObject(value.country) ? value.country.name : value.country,
