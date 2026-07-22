@@ -707,3 +707,21 @@ body {
 .dual-range-slider__input--min {
   z-index: 4;
 }
+
+.dual-range-slider--compact {
+  height: 20px;
+}
+
+.dual-range-slider--compact .dual-range-slider__input {
+  height: 20px;
+}
+
+.dual-range-slider--compact .dual-range-slider__input::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+}
+
+.dual-range-slider--compact .dual-range-slider__input::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+}

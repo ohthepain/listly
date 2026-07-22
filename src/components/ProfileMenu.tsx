@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { ChevronDown, LayoutGrid, LogIn, LogOut, User } from 'lucide-react'
+import { LayoutGrid, LogIn, LogOut, Settings2, User } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { signOut, useSession } from '../lib/auth-client'
 
@@ -33,7 +33,14 @@ export function ProfileMenu() {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="flex items-center gap-2 rounded-full border border-[var(--line)] bg-white py-1 pr-2 pl-1 text-sm hover:bg-black/[0.03]"
+        aria-label={
+          isPending
+            ? 'Account menu'
+            : user
+              ? `${user.name ?? user.email ?? 'Account'} menu`
+              : 'Account menu'
+        }
+        className="rounded-full border border-[var(--line)] bg-white p-1 text-sm hover:bg-black/[0.03]"
       >
         {user?.image ? (
           <img
@@ -43,15 +50,13 @@ export function ProfileMenu() {
           />
         ) : (
           <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
-            <User className="h-4 w-4" />
+            {isPending ? (
+              <span className="text-xs">…</span>
+            ) : (
+              <User className="h-4 w-4" />
+            )}
           </span>
         )}
-        <span className="hidden max-w-[10rem] truncate sm:inline">
-          {isPending ? '…' : (user?.name ?? user?.email ?? 'Account')}
-        </span>
-        <ChevronDown
-          className={`h-4 w-4 text-[var(--ink-soft)] transition-transform ${open ? 'rotate-180' : ''}`}
-        />
       </button>
 
       {open && (
@@ -75,6 +80,15 @@ export function ProfileMenu() {
               >
                 <LayoutGrid className="h-4 w-4 text-[var(--ink-soft)]" />
                 Portfolio
+              </Link>
+              <Link
+                to="/admin"
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-black/[0.03]"
+              >
+                <Settings2 className="h-4 w-4 text-[var(--ink-soft)]" />
+                Admin
               </Link>
               <button
                 type="button"

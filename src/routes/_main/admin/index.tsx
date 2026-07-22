@@ -1,8 +1,8 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute } from "@tanstack/react-router";
 
-export const Route = createFileRoute('/_main/admin/')({
+export const Route = createFileRoute("/_main/admin/")({
   component: AdminIndexPage,
-})
+});
 
 function AdminIndexPage() {
   return (
@@ -10,8 +10,18 @@ function AdminIndexPage() {
       <h1 className="text-2xl font-bold">Admin</h1>
       <ul className="mt-4 space-y-2">
         <li>
+          <Link to="/admin/db/users" className="text-[var(--accent)] underline">
+            Database
+          </Link>
+        </li>
+        <li>
+          <Link to="/admin/nightly-jobs" className="text-[var(--accent)] underline">
+            Nightly jobs
+          </Link>
+        </li>
+        <li>
           <Link to="/admin/pgboss" className="text-[var(--accent)] underline">
-            pg-boss jobs
+            Job Management
           </Link>
         </li>
         <li>
@@ -21,5 +31,5 @@ function AdminIndexPage() {
         </li>
       </ul>
     </main>
-  )
+  );
 }

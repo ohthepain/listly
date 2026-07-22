@@ -16,6 +16,9 @@ import { Route as MainPortfolioRouteImport } from './routes/_main/portfolio'
 import { Route as MainLoginRouteImport } from './routes/_main/login'
 import { Route as MainAdminIndexRouteImport } from './routes/_main/admin/index'
 import { Route as MainAdminPgbossRouteImport } from './routes/_main/admin/pgboss'
+import { Route as MainAdminNightlyJobsRouteImport } from './routes/_main/admin/nightly-jobs'
+import { Route as MainAdminDbUsersRouteImport } from './routes/_main/admin/db/users'
+import { Route as MainAdminDbListingsRouteImport } from './routes/_main/admin/db/listings'
 
 const MainRouteRoute = MainRouteRouteImport.update({
   id: '/_main',
@@ -51,22 +54,43 @@ const MainAdminPgbossRoute = MainAdminPgbossRouteImport.update({
   path: '/admin/pgboss',
   getParentRoute: () => MainRouteRoute,
 } as any)
+const MainAdminNightlyJobsRoute = MainAdminNightlyJobsRouteImport.update({
+  id: '/admin/nightly-jobs',
+  path: '/admin/nightly-jobs',
+  getParentRoute: () => MainRouteRoute,
+} as any)
+const MainAdminDbUsersRoute = MainAdminDbUsersRouteImport.update({
+  id: '/admin/db/users',
+  path: '/admin/db/users',
+  getParentRoute: () => MainRouteRoute,
+} as any)
+const MainAdminDbListingsRoute = MainAdminDbListingsRouteImport.update({
+  id: '/admin/db/listings',
+  path: '/admin/db/listings',
+  getParentRoute: () => MainRouteRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof MainIndexRoute
   '/login': typeof MainLoginRoute
   '/portfolio': typeof MainPortfolioRoute
   '/api/$': typeof ApiSplatRoute
+  '/admin/nightly-jobs': typeof MainAdminNightlyJobsRoute
   '/admin/pgboss': typeof MainAdminPgbossRoute
   '/admin/': typeof MainAdminIndexRoute
+  '/admin/db/listings': typeof MainAdminDbListingsRoute
+  '/admin/db/users': typeof MainAdminDbUsersRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof MainLoginRoute
   '/portfolio': typeof MainPortfolioRoute
   '/api/$': typeof ApiSplatRoute
   '/': typeof MainIndexRoute
+  '/admin/nightly-jobs': typeof MainAdminNightlyJobsRoute
   '/admin/pgboss': typeof MainAdminPgbossRoute
   '/admin': typeof MainAdminIndexRoute
+  '/admin/db/listings': typeof MainAdminDbListingsRoute
+  '/admin/db/users': typeof MainAdminDbUsersRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -75,15 +99,35 @@ export interface FileRoutesById {
   '/_main/portfolio': typeof MainPortfolioRoute
   '/api/$': typeof ApiSplatRoute
   '/_main/': typeof MainIndexRoute
+  '/_main/admin/nightly-jobs': typeof MainAdminNightlyJobsRoute
   '/_main/admin/pgboss': typeof MainAdminPgbossRoute
   '/_main/admin/': typeof MainAdminIndexRoute
+  '/_main/admin/db/listings': typeof MainAdminDbListingsRoute
+  '/_main/admin/db/users': typeof MainAdminDbUsersRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/login' | '/portfolio' | '/api/$' | '/admin/pgboss' | '/admin/'
+    | '/'
+    | '/login'
+    | '/portfolio'
+    | '/api/$'
+    | '/admin/nightly-jobs'
+    | '/admin/pgboss'
+    | '/admin/'
+    | '/admin/db/listings'
+    | '/admin/db/users'
   fileRoutesByTo: FileRoutesByTo
-  to: '/login' | '/portfolio' | '/api/$' | '/' | '/admin/pgboss' | '/admin'
+  to:
+    | '/login'
+    | '/portfolio'
+    | '/api/$'
+    | '/'
+    | '/admin/nightly-jobs'
+    | '/admin/pgboss'
+    | '/admin'
+    | '/admin/db/listings'
+    | '/admin/db/users'
   id:
     | '__root__'
     | '/_main'
@@ -91,8 +135,11 @@ export interface FileRouteTypes {
     | '/_main/portfolio'
     | '/api/$'
     | '/_main/'
+    | '/_main/admin/nightly-jobs'
     | '/_main/admin/pgboss'
     | '/_main/admin/'
+    | '/_main/admin/db/listings'
+    | '/_main/admin/db/users'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -151,6 +198,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MainAdminPgbossRouteImport
       parentRoute: typeof MainRouteRoute
     }
+    '/_main/admin/nightly-jobs': {
+      id: '/_main/admin/nightly-jobs'
+      path: '/admin/nightly-jobs'
+      fullPath: '/admin/nightly-jobs'
+      preLoaderRoute: typeof MainAdminNightlyJobsRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/admin/db/users': {
+      id: '/_main/admin/db/users'
+      path: '/admin/db/users'
+      fullPath: '/admin/db/users'
+      preLoaderRoute: typeof MainAdminDbUsersRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/admin/db/listings': {
+      id: '/_main/admin/db/listings'
+      path: '/admin/db/listings'
+      fullPath: '/admin/db/listings'
+      preLoaderRoute: typeof MainAdminDbListingsRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
   }
 }
 
@@ -158,16 +226,22 @@ interface MainRouteRouteChildren {
   MainLoginRoute: typeof MainLoginRoute
   MainPortfolioRoute: typeof MainPortfolioRoute
   MainIndexRoute: typeof MainIndexRoute
+  MainAdminNightlyJobsRoute: typeof MainAdminNightlyJobsRoute
   MainAdminPgbossRoute: typeof MainAdminPgbossRoute
   MainAdminIndexRoute: typeof MainAdminIndexRoute
+  MainAdminDbListingsRoute: typeof MainAdminDbListingsRoute
+  MainAdminDbUsersRoute: typeof MainAdminDbUsersRoute
 }
 
 const MainRouteRouteChildren: MainRouteRouteChildren = {
   MainLoginRoute: MainLoginRoute,
   MainPortfolioRoute: MainPortfolioRoute,
   MainIndexRoute: MainIndexRoute,
+  MainAdminNightlyJobsRoute: MainAdminNightlyJobsRoute,
   MainAdminPgbossRoute: MainAdminPgbossRoute,
   MainAdminIndexRoute: MainAdminIndexRoute,
+  MainAdminDbListingsRoute: MainAdminDbListingsRoute,
+  MainAdminDbUsersRoute: MainAdminDbUsersRoute,
 }
 
 const MainRouteRouteWithChildren = MainRouteRoute._addFileChildren(

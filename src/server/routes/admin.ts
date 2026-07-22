@@ -3,9 +3,15 @@ import { getBoss } from '../jobs/boss'
 import { appendJobLog, getJobLogs } from '../jobs/job-log'
 import { DISCOVER_NEARBY_QUEUE } from '../jobs/discover-nearby'
 import { SCRAPE_LISTINGS_QUEUE } from '../jobs/scrape'
-import { enqueueDiscoverNearby, enqueueScrapeListings } from '../jobs/queue'
+import {
+  enqueueDiscoverNearby,
+  enqueueScrapeListings,
+  NIGHTLY_SCRAPE_CRON,
+  NIGHTLY_SCRAPE_TIMEZONE,
+} from '../jobs/queue'
 import { prisma } from '../db'
 import type { ScrapeStatus } from '../../types/api'
+import { adminDbRoutes } from './admin-db'
 
 export const adminRoutes = new Hono()
 
@@ -86,7 +92,7 @@ adminRoutes.post('/pgboss/scrape', async (c) => {
     body !== null &&
     !Array.isArray(body) &&
     (body as Record<string, unknown>).dryRun === true
-  const id = await enqueueScrapeListings({ dryRun })
+  const id = await enqueueScrapeListings({ dryRun, manual: true })
   return c.json({ ok: true, jobId: id, queued: true, dryRun }, 202)
 })
 
@@ -183,7 +189,19 @@ adminRoutes.get('/pgboss/jobs/:id', async (c) => {
   })
 })
 
-adminRoutes.get('/scrape/status', async (c) => {
+const NIGHTLY_JOBS = [
+  {
+    id: 'scrape_listings',
+    queue: SCRAPE_LISTINGS_QUEUE,
+    name: 'Scrape all listings',
+    description:
+      'Scrapes every enabled scrape target and persists calendar snapshots. Same job that runs on the nightly schedule.',
+    cron: NIGHTLY_SCRAPE_CRON,
+    timezone: NIGHTLY_SCRAPE_TIMEZONE,
+  },
+] as const
+
+async function scrapeStatusPayload(): Promise<ScrapeStatus> {
   const boss = await getBoss()
   const [statsRows, jobs, latestSnapshot] = await Promise.all([
     boss.getQueueStats(SCRAPE_LISTINGS_QUEUE),
@@ -207,7 +225,7 @@ adminRoutes.get('/scrape/status', async (c) => {
   const lastScrapedToday =
     latestSnapshot != null && latestSnapshot.observedAt >= today
 
-  const status: ScrapeStatus = {
+  return {
     lastCompletedAt,
     lastJobState: jobs[0]?.state ?? null,
     queuedCount: stats?.queuedCount ?? 0,
@@ -217,6 +235,30 @@ adminRoutes.get('/scrape/status', async (c) => {
       (stats?.activeCount ?? 0) === 0 &&
       (stats?.queuedCount ?? 0) === 0,
   }
+}
 
-  return c.json(status)
+adminRoutes.get('/scrape/status', async (c) => {
+  return c.json(await scrapeStatusPayload())
 })
+
+adminRoutes.get('/nightly-jobs', async (c) => {
+  const status = await scrapeStatusPayload()
+  return c.json({ jobs: NIGHTLY_JOBS, status })
+})
+
+adminRoutes.post('/nightly-jobs/:jobId/run', async (c) => {
+  const jobId = c.req.param('jobId')
+  if (jobId !== 'scrape_listings') return c.notFound()
+
+  const body = await c.req.json().catch(() => ({}))
+  const dryRun =
+    typeof body === 'object' &&
+    body !== null &&
+    !Array.isArray(body) &&
+    (body as Record<string, unknown>).dryRun === true
+
+  const queuedJobId = await enqueueScrapeListings({ dryRun, manual: true })
+  return c.json({ ok: true, jobId: queuedJobId, queued: true, dryRun }, 202)
+})
+
+adminRoutes.route('/db', adminDbRoutes)

@@ -13,7 +13,9 @@ export async function enqueueScrapeListings(
   const singletonKey =
     payload.airbnbIds?.length === 1
       ? `scrape-${payload.airbnbIds[0]}-${Date.now()}`
-      : `scrape-${today}`
+      : payload.manual
+        ? `scrape-manual-${Date.now()}`
+        : `scrape-${today}`
   const id = await boss.send(SCRAPE_LISTINGS_QUEUE, payload, {
     singletonKey,
     retryLimit: 2,
@@ -40,10 +42,13 @@ export async function enqueueDiscoverNearby(
   return id
 }
 
+export const NIGHTLY_SCRAPE_CRON = '0 6 * * *'
+export const NIGHTLY_SCRAPE_TIMEZONE = 'UTC'
+
 export async function scheduleDailyScrape(): Promise<void> {
   const boss = await getBoss()
-  await boss.schedule(SCRAPE_LISTINGS_QUEUE, '0 6 * * *', {}, {
-    tz: 'UTC',
+  await boss.schedule(SCRAPE_LISTINGS_QUEUE, NIGHTLY_SCRAPE_CRON, {}, {
+    tz: NIGHTLY_SCRAPE_TIMEZONE,
   })
 }
 

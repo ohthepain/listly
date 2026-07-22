@@ -9,6 +9,7 @@ export type ScrapeListingsPayload = {
   targetIds?: string[]
   airbnbIds?: string[]
   dryRun?: boolean
+  manual?: boolean
 }
 
 export async function handleScrapeListingsBatch(
