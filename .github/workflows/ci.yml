@@ -63,6 +63,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - name: Debug OIDC sub
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const token = await core.getIDToken('sts.amazonaws.com');
+            const payload = JSON.parse(
+              Buffer.from(token.split('.')[1], 'base64url').toString('utf8')
+            );
+            core.info(`sub=${payload.sub}`);
+            core.info(`aud=${JSON.stringify(payload.aud)}`);
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
