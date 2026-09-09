@@ -13,8 +13,8 @@ ecs_memory        = 4096
 db_instance_class            = "db.t4g.small"
 db_backup_retention_days     = 14
 db_multi_az                  = true
-db_skip_final_snapshot       = false
-db_deletion_protection       = true
+db_skip_final_snapshot       = true
+db_deletion_protection       = false
 
 ses_from_email = "no-reply@listly.live"
 

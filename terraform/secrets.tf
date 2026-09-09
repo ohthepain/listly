@@ -1,10 +1,6 @@
 resource "aws_secretsmanager_secret" "database" {
   name                    = "${local.name_prefix}-database"
-  recovery_window_in_days = local.is_prod ? 30 : 0
-
-  lifecycle {
-    prevent_destroy = true
-  }
+  recovery_window_in_days = 0
 }
 
 resource "aws_secretsmanager_secret_version" "database" {
@@ -16,11 +12,7 @@ resource "aws_secretsmanager_secret_version" "database" {
 
 resource "aws_secretsmanager_secret" "app" {
   name                    = "${local.name_prefix}-app"
-  recovery_window_in_days = local.is_prod ? 30 : 0
-
-  lifecycle {
-    prevent_destroy = true
-  }
+  recovery_window_in_days = 0
 }
 
 resource "random_password" "better_auth_secret" {

@@ -113,6 +113,102 @@ GitHub Actions:
 - **Staging down** — manual + scheduled (cron `0 19,22 * * *` UTC).
 - **Staging up** — manual only.
 
+For a **temporary** shutdown (keep Terraform state and data, stop compute), use the parking scripts above — do **not** run `terraform destroy`.
+
+## Destroying infrastructure
+
+This removes AWS resources managed by Terraform. **RDS data, secrets, and DNS are not automatically cleaned up everywhere** — read the full section before running destroy on production.
+
+Destroy in **reverse order** of creation: **app environments → network → bootstrap (optional)**.
+
+### Before you start
+
+1. **Pause CI** — disable GitHub Actions deploy workflows or block pushes to `dev` / `main` so nothing recreates resources mid-destroy.
+2. **Back up anything you need** — RDS is configured with `db_skip_final_snapshot = true` (no final snapshot on destroy).
+3. **AWS credentials** — use an IAM user/role with permission to delete these resources in **eu-central-1**.
+4. **Backend config** — `terraform/backend.hcl` and `terraform/network/backend.hcl` must still point at the live state bucket (same as apply).
+
+### 1. App stack (`staging` and/or `production`)
+
+**`environments/{env}/terraform.tfvars` is not a workspace.** The tfvars file is just variable values. A workspace is created the first time you run `./scripts/tf-apply.sh staging` (or `production`). If staging was never applied, there is no `staging` workspace — skip it.
+
+List workspaces that actually exist:
+
+```bash
+cd terraform
+terraform init -backend-config=backend.hcl
+terraform workspace list
+```
+
+Destroy **each workspace that appears** (except `default`) before touching the network stack. For this project, only `production` may exist if staging was never deployed.
+
+From the repo root (requires `./scripts/tf-init.sh` once):
+
+```bash
+cd terraform
+terraform init -backend-config=backend.hcl
+
+# Only if `terraform workspace list` shows staging:
+terraform workspace select staging
+terraform destroy -var-file=environments/staging/terraform.tfvars
+
+# Production (if that workspace exists):
+terraform workspace select production
+terraform destroy -var-file=environments/production/terraform.tfvars
+```
+
+If destroy fails because ECS tasks or RDS are still running, scale down first:
+
+```bash
+./scripts/staging-down.sh   # staging only
+
+aws ecs update-service --cluster listly-production-cluster \
+  --service listly-production-service --desired-count 0 --region eu-central-1
+aws rds stop-db-instance --db-instance-identifier listly-production-db --region eu-central-1
+# wait until stopped, then re-run terraform destroy
+```
+
+### 2. Network stack (shared VPC + ECR)
+
+Only after **all** app workspaces are destroyed (nothing should reference the VPC or ECR).
+
+The ECR repository is configured with `force_delete = true` (images are removed with the repo).
+
+```bash
+cd terraform/network
+terraform init -backend-config=backend.hcl
+terraform destroy
+```
+
+### 3. Bootstrap (optional — removes Terraform state)
+
+Destroy bootstrap **only** if you are leaving AWS entirely and no longer need remote state or locks.
+
+The state S3 bucket must be **empty** before it can be deleted (it is versioned). If `terraform destroy` fails with *BucketNotEmpty*, force-empty it:
+
+```bash
+BUCKET="$(terraform -chdir=terraform/bootstrap output -raw state_bucket)"
+aws s3 rb "s3://${BUCKET}" --force
+```
+
+Then re-run:
+
+```bash
+cd terraform/bootstrap
+terraform destroy
+```
+
+### After destroy
+
+- **DNS** — remove or repoint CNAMEs for `listly.live` and `staging.listly.live` (they will otherwise point at deleted load balancers).
+- **GitHub** — remove environment secrets (`AWS_ROLE_ARN_DEPLOY`, etc.) if the project is retired.
+- **ACM** — certificates in ACM are not managed by this stack; delete manually if unused.
+- **SES** — if you created domain identities outside Terraform, remove them separately.
+
+### Cost note
+
+`terraform destroy` removes billable app resources (ECS, RDS, ALB, etc.).
+
 ## DNS
 
 After `terraform apply`, point CNAME records at the ALB DNS name from `terraform output alb_dns_name`:

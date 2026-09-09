@@ -5,7 +5,7 @@ resource "aws_lb" "main" {
   security_groups    = [aws_security_group.alb.id]
   subnets            = data.terraform_remote_state.network.outputs.public_subnet_ids
 
-  enable_deletion_protection = local.is_prod
+  enable_deletion_protection = false
 }
 
 resource "aws_lb_target_group" "app" {

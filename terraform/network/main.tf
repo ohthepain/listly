@@ -76,6 +76,7 @@ resource "aws_route_table_association" "public" {
 
 resource "aws_ecr_repository" "app" {
   name                 = "${var.project_name}-app"
+  force_delete         = true
   image_tag_mutability = "MUTABLE"
 
   image_scanning_configuration {
